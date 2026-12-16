@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Find맛집</title>
+<meta name="theme-color" content="#e8432e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Find맛집">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#fff,#141110);--card:light-dark(#fff,#1e1a18);--soft:light-dark(#f6f2ef,#2a2421);
+ --ink:light-dark(#1d1512,#f4ece7);--mute:light-dark(#6f625b,#b3a49b);--line:light-dark(#ece4de,#3a312c);
+ --red:#e8432e;--red2:#c22f1c;--gold:#ffb400;--naver:#03c75a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Pretendard,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+
+header{background:var(--red);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 18px}
+.top{display:flex;align-items:center;gap:10px;max-width:760px;margin:auto}
+h1{font-size:28px;line-height:1.1;margin:0;flex:1;letter-spacing:-.02em}
+.icon-btn{width:44px;height:44px;border-radius:12px;border:0;background:rgba(255,255,255,.18);color:#fff;display:grid;place-items:center}
+.loc{max-width:760px;margin:6px auto 14px;font-size:14px;opacity:.92;display:flex;gap:6px;align-items:center}
+.ctrl{max-width:760px;margin:auto;background:rgba(0,0,0,.14);border-radius:18px;padding:12px}
+.lbl{font-size:13px;opacity:.9;margin:0 0 6px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:rgba(0,0,0,.18);padding:4px;border-radius:14px}
+.seg button{height:44px;border:0;border-radius:11px;background:transparent;color:#fff;font-weight:700;font-size:17px}
+.seg button[aria-pressed=true]{background:#fff;color:var(--red2)}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:10px -2px 0;padding:2px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;height:36px;padding:0 14px;border-radius:99px;border:1.5px solid rgba(255,255,255,.55);background:transparent;color:#fff;font-size:14px;font-weight:600}
+.chips button[aria-pressed=true]{background:#fff;color:var(--red2);border-color:#fff}
+.go{margin-top:12px;width:100%;height:54px;border:0;border-radius:14px;background:#1d1512;color:#fff;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px}
+.go:disabled{opacity:.6}
+
+main{max-width:760px;margin:auto;padding:16px}
+.bar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.bar .count{flex:1;font-weight:700}
+.bar select{height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-size:15px}
+.note{font-size:13px;color:var(--mute);margin:0 0 12px}
+.list{display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:grid;grid-template-columns:clamp(104px,30vw,150px) minmax(0,1fr)}
+.ph{position:relative;background:var(--soft);min-height:100%}
+.ph img,.ph svg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.rank{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;font-weight:800;border-radius:8px;padding:2px 7px}
+.body{padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.name{font-size:18px;font-weight:800;line-height:1.25;margin:0}
+.meta{font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 10px}
+.dist{color:var(--red);font-weight:700}
+.mine{font-size:14px;display:flex;align-items:center;gap:6px}
+.stars{color:var(--gold);letter-spacing:1px}
+.stars .off{color:var(--line)}
+.addr{font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acts{display:flex;gap:6px;margin-top:auto;padding-top:6px;flex-wrap:wrap}
+.btn{height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:5px;text-decoration:none;color:var(--ink)}
+.btn.nav{background:var(--naver);border-color:var(--naver);color:#fff;flex:1;justify-content:center;min-width:120px}
+.btn.rate{color:var(--red2)}
+@media(max-width:330px){.card{grid-template-columns:minmax(0,1fr)}.ph{aspect-ratio:16/9}}
+@media(max-width:420px){.acts .btn{height:38px;padding:0 10px}.btn.nav{min-width:0;flex-basis:100%}}
+.empty{text-align:center;color:var(--mute);padding:40px 10px}
+.empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+.skel{height:132px;border-radius:18px;background:linear-gradient(90deg,var(--soft),var(--line),var(--soft));background-size:200% 100%;animation:sh 1.2s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.skel{animation:none}}
+
+nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav.tabs button{height:64px;border:0;background:none;font-size:13px;font-weight:700;color:var(--mute);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav.tabs button[aria-current=true]{color:var(--red)}
+nav.tabs svg{width:24px;height:24px}
+
+.stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.stat div{background:var(--soft);border-radius:14px;padding:12px}
+.stat b{display:block;font-size:26px;line-height:1.1}
+.stat span{font-size:13px;color:var(--mute)}
+.memo{font-size:14px;background:var(--soft);border-radius:10px;padding:6px 10px;margin-top:4px}
+
+dialog{border:0;border-radius:22px;padding:0;width:min(520px,calc(100vw - 24px));background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+.dlg{padding:20px}
+.dlg h2{margin:0 0 4px;font-size:22px}
+.dlg p{margin:0 0 12px;color:var(--mute);font-size:14px}
+.big-stars{display:flex;justify-content:center;gap:4px;margin:14px 0 6px}
+.big-stars button{width:52px;height:52px;border:0;background:none;font-size:42px;line-height:1;color:var(--line);padding:0}
+.big-stars button.on{color:var(--gold)}
+.star-txt{text-align:center;font-weight:700;margin-bottom:12px;min-height:24px}
+label.f{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
+.dlg input,.dlg textarea{width:100%;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:11px 12px;font-size:16px}
+.dlg textarea{min-height:72px;resize:vertical}
+.row{display:flex;gap:8px;margin-top:16px}
+.row .btn{flex:1;height:48px;justify-content:center;font-size:16px}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff}
+.small{font-size:13px;color:var(--mute)}
+.small a{color:var(--red)}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#1d1512;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;max-width:90vw}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>Find맛집</h1>
+    <button class="icon-btn" id="setBtn" aria-label="설정">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </div>
+  <div class="loc"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg><span id="locTxt">아직 위치를 확인하지 않았어요</span></div>
+  <div class="ctrl" id="ctrl">
+    <p class="lbl">검색 반경</p>
+    <div class="seg" id="radius">
+      <button data-r="3000">3km</button><button data-r="5000">5km</button><button data-r="10000">10km</button>
+    </div>
+    <div class="chips" id="cats"></div>
+    <button class="go" id="goBtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>내 주변 맛집 찾기</span></button>
+  </div>
+</header>
+
+<main>
+  <section id="vFind">
+    <div class="bar" id="bar" hidden>
+      <span class="count" id="count"></span>
+      <select id="sort" aria-label="정렬">
+        <option value="rec">추천순</option><option value="dist">거리순</option><option value="mine">내 별점순</option>
+      </select>
+    </div>
+    <p class="note" id="srcNote" hidden></p>
+    <div class="list" id="list">
+      <div class="empty"><b>반경을 고르고 찾기를 눌러주세요</b>GPS로 현재 위치를 잡고 주변 맛집을 사진과 함께 보여드려요.<br>[네이버 길안내]를 누르면 네이버지도 내비가 바로 열립니다.</div>
+    </div>
+  </section>
+  <section id="vMine" hidden>
+    <div class="stat" id="stat"></div>
+    <div class="bar"><span class="count">내가 평가한 곳</span>
+      <select id="sort2" aria-label="정렬"><option value="date">최근 방문순</option><option value="star">별점순</option></select>
+    </div>
+    <div class="list" id="mineList"></div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button id="tFind" aria-current="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>맛집 찾기</button>
+  <button id="tMine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>내 평점</button>
+</nav>
+
+<dialog id="rateDlg"><form class="dlg" id="rateForm" method="dialog">
+  <h2 id="rName"></h2><p id="rSub"></p>
+  <div class="big-stars" id="bigStars"></div>
+  <div class="star-txt" id="starTxt"></div>
+  <label class="f" for="rDate">방문일</label><input type="date" id="rDate">
+  <label class="f" for="rMemo">한줄 메모</label><textarea id="rMemo" maxlength="200" placeholder="예) 김치찌개 진함, 점심 웨이팅 20분"></textarea>
+  <div class="row"><button type="button" class="btn" id="rCancel">취소</button><button type="button" class="btn" id="rDel" hidden>삭제</button><button type="submit" class="btn pri" id="rSave">저장</button></div>
+</form></dialog>
+
+<dialog id="setDlg"><form class="dlg" id="setForm" method="dialog">
+  <h2>설정</h2>
+  <p>카카오 REST API 키를 넣으면 국내 맛집 데이터와 실제 가게 사진을 사용해요. 키가 없으면 OpenStreetMap 데이터와 음식 종류별 그림으로 보여드려요.</p>
+  <label class="f" for="kKey">카카오 REST API 키</label>
+  <input id="kKey" autocomplete="off" spellcheck="false" placeholder="developers.kakao.com → 내 애플리케이션 → 앱 키">
+  <p class="small" style="margin-top:6px">키는 이 휴대폰 브라우저에만 저장됩니다.</p>
+  <label class="f" for="mode">길안내 이동수단</label>
+  <select id="mode" style="width:100%;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:16px">
+    <option value="car">자동차 (내비게이션)</option><option value="walk">도보</option><option value="public">대중교통</option>
+  </select>
+  <label class="f">평점 백업</label>
+  <div class="row" style="margin-top:4px"><button type="button" class="btn" id="bCopy">백업 복사</button><button type="button" class="btn" id="bLoad">붙여넣기 복원</button></div>
+  <textarea id="bTxt" hidden style="margin-top:8px" placeholder="백업 내용을 붙여넣고 [붙여넣기 복원]을 다시 누르세요"></textarea>
+  <div class="row"><button type="button" class="btn" id="sClose">닫기</button><button type="submit" class="btn pri">저장</button></div>
+</form></dialog>
+
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2400); };
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+
+/* ---------- 상태 ---------- */
+const CATS = [
+  {k:'all', t:'전체', q:'맛집'},
+  {k:'kor', t:'한식', q:'한식 맛집', m:/한식|국밥|찌개|고기|삼겹|갈비|냉면|백반|국수|korean/i},
+  {k:'chn', t:'중식', q:'중식 맛집', m:/중식|중국|짬뽕|짜장|마라|chinese/i},
+  {k:'jpn', t:'일식', q:'일식 맛집', m:/일식|초밥|스시|라멘|돈까스|돈가스|우동|이자카야|japanese|sushi|ramen/i},
+  {k:'wes', t:'양식', q:'양식 맛집', m:/양식|이탈리|파스타|피자|스테이크|버거|햄버거|italian|pizza|burger|steak/i},
+  {k:'asn', t:'아시안', q:'아시아음식 맛집', m:/아시아|베트남|태국|인도|쌀국수|vietnam|thai|indian/i},
+  {k:'snk', t:'분식', q:'분식 맛집', m:/분식|떡볶이|김밥/i},
+  {k:'cafe', t:'카페·디저트', q:'디저트 카페', m:/카페|디저트|베이커리|cafe|coffee|bakery|dessert/i}
+];
+let st = { radius: LS.get('radius', 3000), cat: 'all', pos: null, items: [], sort: 'rec', src: '' };
+let ratings = LS.get('ratings', {});   // id -> {id,name,cat,addr,lat,lng,star,memo,date,ts}
+let cfg = LS.get('cfg', { key: '', mode: 'car' });
+const imgCache = LS.get('imgCache', {});
+
+/* ---------- 컨트롤 렌더 ---------- */
+const paintRadius = () => document.querySelectorAll('#radius button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.r === st.radius));
+$('#cats').innerHTML = CATS.map(c => `<button data-k="${c.k}">${c.t}</button>`).join('');
+const paintCats = () => document.querySelectorAll('#cats button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === st.cat));
+paintRadius(); paintCats();
+
+$('#radius').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; st.radius = +b.dataset.r; LS.set('radius', st.radius); paintRadius(); if(st.pos) search(); });
+$('#cats').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; st.cat = b.dataset.k; paintCats(); if(st.pos) search(false); });
+$('#goBtn').addEventListener('click', () => search(true));
+$('#sort').addEventListener('change', e => { st.sort = e.target.value; renderList(); });
+
+/* ---------- 위치 ---------- */
+function locate(){
+  return new Promise((res, rej) => {
+    if(!navigator.geolocation) return rej(new Error('이 브라우저는 위치 기능을 지원하지 않아요.'));
+    navigator.geolocation.getCurrentPosition(
+      p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+      err => rej(new Error(err.code === 1 ? '위치 권한이 거부되었어요. 브라우저 설정에서 위치 허용 후 다시 시도해 주세요.' : '현재 위치를 가져오지 못했어요. GPS를 켜고 다시 시도해 주세요.')),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  });
+}
+const hav = (a, b) => { const R = 6371000, r = x => x*Math.PI/180; const dLat = r(b.lat-a.lat), dLng = r(b.lng-a.lng);
+  const h = Math.sin(dLat/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLng/2)**2; return 2*R*Math.asin(Math.sqrt(h)); };
+const fmtDist = m => m < 1000 ? `${Math.round(m)}m` : `${(m/1000).toFixed(1)}km`;
+
+/* ---------- 데이터: 카카오 ---------- */
+async function kakao(path, params){
+  const u = new URL('https://dapi.kakao.com' + path);
+  Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
+  const r = await fetch(u, { headers: { Authorization: 'KakaoAK ' + cfg.key } });
+  if(r.status === 401 || r.status === 403) throw new Error('카카오 API 키를 확인해 주세요 (설정 → 카카오 REST API 키).');
+  if(!r.ok) throw new Error('카카오 검색 오류 (' + r.status + ')');
+  return r.json();
+}
+async function fromKakao(){
+  const c = CATS.find(x => x.k === st.cat);
+  const base = { query: c.q, x: st.pos.lng, y: st.pos.lat, radius: st.radius, size: 15, sort: 'accuracy' };
+  if(st.cat !== 'cafe') base.category_group_code = 'FD6';
+  const out = [], seen = new Set();
+  for(let page = 1; page <= 3; page++){
+    const j = await kakao('/v2/local/search/keyword.json', { ...base, page });
+    j.documents.forEach(d => { if(seen.has(d.id)) return; seen.add(d.id);
+      out.push({ id: 'k' + d.id, name: d.place_name, cat: (d.category_name || '').split('>').slice(1).map(s => s.trim()).join(' · ') || '음식점',
+        addr: d.road_address_name || d.address_name, phone: d.phone, lat: +d.y, lng: +d.x, dist: +d.distance || hav(st.pos, {lat:+d.y, lng:+d.x}),
+        url: d.place_url, rank: out.length + 1, region: (d.address_name || '').split(' ').slice(1, 3).join(' ') }); });
+    if(j.meta.is_end) break;
+  }
+  return out;
+}
+async function kakaoImage(p){
+  if(imgCache[p.id] !== undefined) return imgCache[p.id];
+  try{
+    const j = await kakao('/v2/search/image', { query: `${p.region} ${p.name}`, size: 3, sort: 'accuracy' });
+    const d = j.documents[0]; imgCache[p.id] = d ? d.thumbnail_url : null;
+  }catch(e){ return null; }
+  const keys = Object.keys(imgCache); if(keys.length > 400) keys.slice(0, 100).forEach(k => delete imgCache[k]);
+  LS.set('imgCache', imgCache);
+  return imgCache[p.id];
+}
+
+/* ---------- 데이터: OpenStreetMap (키 없을 때) ---------- */
+async function fromOSM(){
+  const { lat, lng } = st.pos, r = st.radius;
+  const amen = st.cat === 'cafe' ? 'cafe|ice_cream' : 'restaurant|fast_food|food_court';
+  const q = `[out:json][timeout:25];(node["amenity"~"^(${amen})$"]["name"](around:${r},${lat},${lng});way["amenity"~"^(${amen})$"]["name"](around:${r},${lat},${lng}););out center 400;`;
+  const r1 = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type':'application/x-www-form-urlencoded'} });
+  if(!r1.ok) throw new Error('지도 데이터 서버가 바빠요. 잠시 후 다시 시도해 주세요.');
+  const j = await r1.json();
+  const c = CATS.find(x => x.k === st.cat);
+  let out = j.elements.map(e => { const t = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon;
+    const cat = [t.cuisine, t.amenity === 'fast_food' ? '패스트푸드' : t.amenity === 'cafe' ? '카페' : ''].filter(Boolean).join(' · ').replace(/_/g, ' ').replace(/;/g, ', ') || '음식점';
+    const filled = ['cuisine','opening_hours','phone','website','addr:street','image'].filter(k => t[k]).length;
+    return { id: 'o' + e.id, name: t['name:ko'] || t.name, cat, addr: [t['addr:city'], t['addr:district'], t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '),
+      phone: t.phone || t['contact:phone'], lat: la, lng: lo, dist: hav(st.pos, {lat: la, lng: lo}), url: `https://map.naver.com/p/search/${encodeURIComponent(t.name)}`, score: filled }; })
+    .filter(p => p.lat && p.name);
+  if(c.m && st.cat !== 'cafe') out = out.filter(p => c.m.test(p.cat + ' ' + p.name));
+  // 추천순: 정보가 풍부한 곳 + 가까운 곳 가중
+  out.sort((a, b) => (b.score*700 - b.dist) - (a.score*700 - a.dist));
+  return out.slice(0, 60).map((p, i) => ({ ...p, rank: i + 1 }));
+}
+
+/* ---------- 검색 ---------- */
+let busy = false;
+async function search(relocate){
+  if(busy) return; busy = true;
+  const go = $('#goBtn'); go.disabled = true; go.querySelector('span').textContent = '찾는 중…';
+  $('#list').innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+  showView('find');
+  try{
+    if(relocate || !st.pos){ $('#locTxt').textContent = 'GPS로 위치 확인 중…'; st.pos = await locate(); }
+    $('#locTxt').textContent = `현재 위치 기준 반경 ${st.radius/1000}km · 정확도 ±${Math.round(st.pos.acc || 0)}m`;
+    st.src = cfg.key ? 'kakao' : 'osm';
+    st.items = cfg.key ? await fromKakao() : await fromOSM();
+    renderList();
+  }catch(e){
+    $('#bar').hidden = true; $('#srcNote').hidden = true;
+    $('#list').innerHTML = `<div class="empty"><b>앗, 문제가 생겼어요</b>${esc(e.message || '네트워크 오류')}</div>`;
+    if(!st.pos) $('#locTxt').textContent = '위치를 확인하지 못했어요';
+  }finally{ busy = false; go.disabled = false; go.querySelector('span').textContent = '다시 찾기 (현재 위치)'; }
+}
+
+/* ---------- 그림 (사진 없을 때) ---------- */
+const ART = [
+  {m:/카페|coffee|cafe|디저트|베이커리|bakery|ice/i, bg:'#7a4b2a', fg:'#f3d9b1', d:'<path d="M30 44h40v18a16 16 0 0 1-16 16h-8a16 16 0 0 1-16-16z"/><path d="M70 50h6a7 7 0 0 1 0 14h-6" fill="none" stroke="currentColor" stroke-width="5"/><path d="M40 30c0-6 6-6 6-12M52 30c0-6 6-6 6-12" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>'},
+  {m:/일식|초밥|스시|sushi|japan|라멘|ramen|돈까스|우동/i, bg:'#1f3b4d', fg:'#fff', d:'<rect x="20" y="52" width="60" height="18" rx="9"/><path d="M24 52c4-14 48-14 52 0z" fill="#ff7b5c"/><path d="M26 56h48" stroke="#1f3b4d" stroke-width="3"/>'},
+  {m:/중식|중국|chinese|짬뽕|짜장|마라/i, bg:'#b3201a', fg:'#ffd34d', d:'<path d="M22 50h56a28 28 0 0 1-56 0z"/><path d="M62 18 44 48M72 22 50 49" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>'},
+  {m:/피자|pizza|이탈리|italian|파스타|pasta/i, bg:'#2f6b3a', fg:'#ffcf5a', d:'<path d="M50 18 82 78H18z"/><circle cx="46" cy="56" r="5" fill="#d9342b"/><circle cx="58" cy="66" r="5" fill="#d9342b"/><circle cx="50" cy="40" r="4" fill="#d9342b"/>'},
+  {m:/버거|burger|패스트|fast|양식|steak|스테이크/i, bg:'#e07b16', fg:'#fff3d6', d:'<path d="M22 48a28 20 0 0 1 56 0z"/><rect x="20" y="52" width="60" height="8" rx="4" fill="#5b2b12"/><rect x="22" y="62" width="56" height="12" rx="6"/>'},
+  {m:/분식|떡볶이|김밥/i, bg:'#d23b4d', fg:'#fff', d:'<circle cx="50" cy="52" r="26"/><circle cx="50" cy="52" r="16" fill="#3a2a1a"/><circle cx="50" cy="52" r="7" fill="#f2c94c"/>'},
+  {m:/베트남|태국|thai|vietnam|아시아|인도|indian|쌀국수/i, bg:'#3c6e5a', fg:'#fff', d:'<path d="M18 50h64a32 26 0 0 1-64 0z"/><path d="M30 46c8-10 16 4 24-6s14 2 18-4" fill="none" stroke="#f3c96b" stroke-width="4"/>'},
+  {m:/./, bg:'#e8432e', fg:'#fff', d:'<path d="M20 52h60a30 26 0 0 1-60 0z"/><path d="M38 44c2-8 8-8 8-16M54 44c2-8 8-8 8-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><rect x="14" y="48" width="72" height="5" rx="2.5"/>'}
+];
+const art = (p) => { const a = ART.find(x => x.m.test(p.cat + ' ' + p.name));
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" style="background:${a.bg};color:${a.fg}" aria-hidden="true"><g fill="currentColor" transform="translate(0 4)">${a.d}</g></svg>`; };
+
+/* ---------- 별 ---------- */
+const starStr = n => `<span class="stars" aria-label="별 ${n}개">${'★'.repeat(n)}<span class="off">${'★'.repeat(5-n)}</span></span>`;
+const STAR_TXT = ['', '별로예요', '그저 그래요', '괜찮아요', '맛있어요', '또 갈래요!'];
+
+/* ---------- 목록 ---------- */
+function renderList(){
+  const L = [...st.items];
+  if(st.sort === 'dist') L.sort((a, b) => a.dist - b.dist);
+  else if(st.sort === 'mine') L.sort((a, b) => (ratings[b.id]?.star || 0) - (ratings[a.id]?.star || 0) || a.rank - b.rank);
+  else L.sort((a, b) => a.rank - b.rank);
+  $('#bar').hidden = false;
+  $('#count').textContent = `${L.length}곳 · 반경 ${st.radius/1000}km`;
+  const n = $('#srcNote'); n.hidden = false;
+  n.textContent = st.src === 'kakao' ? '카카오 장소 검색 "맛집" 정확도순 결과 (최대 45곳) · 사진은 카카오 이미지 검색 대표 이미지' :
+    'OpenStreetMap 데이터 (키 없이 동작) · 설정에서 카카오 키를 넣으면 더 많은 국내 맛집과 실제 사진을 볼 수 있어요';
+  if(!L.length){ $('#list').innerHTML = '<div class="empty"><b>주변에서 찾지 못했어요</b>반경을 넓히거나 다른 종류를 골라보세요.</div>'; return; }
+  $('#list').innerHTML = L.map(card).join('');
+  loadImages();
+}
+function card(p){
+  const r = ratings[p.id];
+  return `<article class="card" data-id="${esc(p.id)}">
+    <div class="ph" data-ph="${esc(p.id)}">${art(p)}<span class="rank">${st.sort === 'rec' ? '추천 ' + p.rank : fmtDist(p.dist)}</span></div>
+    <div class="body">
+      <h3 class="name">${esc(p.name)}</h3>
+      <div class="meta"><span class="dist">${fmtDist(p.dist)}</span><span>${esc(p.cat)}</span></div>
+      ${r ? `<div class="mine">${starStr(r.star)}<span class="small">${esc(r.date)} 방문</span></div>` : ''}
+      ${p.addr ? `<div class="addr">${esc(p.addr)}</div>` : ''}
+      <div class="acts">
+        <button class="btn nav" data-act="nav">네이버 길안내</button>
+        <button class="btn rate" data-act="rate">${r ? '평가 수정' : '★ 평가'}</button>
+        ${p.url ? `<a class="btn" href="${esc(p.url)}" target="_blank" rel="noopener">상세</a>` : ''}
+      </div>
+    </div></article>`;
+}
+let io;
+function loadImages(){
+  if(st.src !== 'kakao') return;
+  io?.disconnect();
+  io = new IntersectionObserver(es => es.forEach(async e => {
+    if(!e.isIntersecting) return; io.unobserve(e.target);
+    const p = st.items.find(x => x.id === e.target.dataset.ph); if(!p) return;
+    const u = await kakaoImage(p); if(!u) return;
+    const img = new Image(); img.alt = p.name + ' 사진'; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+    img.onload = () => { const s = e.target.querySelector('svg'); s?.remove(); e.target.prepend(img); };
+    img.src = u;
+  }), { rootMargin: '200px' });
+  document.querySelectorAll('#list .ph').forEach(el => io.observe(el));
+}
+const findItem = id => st.items.find(x => x.id === id) || ratings[id];
+function onCardClick(e){
+  const b = e.target.closest('[data-act]'); if(!b) return;
+  const id = b.closest('[data-id]').dataset.id, p = findItem(id); if(!p) return;
+  if(b.dataset.act === 'nav') navigate(p);
+  if(b.dataset.act === 'rate') openRate(p);
+}
+$('#list').addEventListener('click', onCardClick);
+$('#mineList').addEventListener('click', onCardClick);
+
+/* ---------- 네이버 지도 길안내 ---------- */
+function navigate(p){
+  const app = location.hostname || 'matjip.local';
+  const q = `dlat=${p.lat}&dlng=${p.lng}&dname=${encodeURIComponent(p.name)}&appname=${encodeURIComponent(app)}`;
+  const path = cfg.mode === 'car' ? 'navigation' : 'route/' + cfg.mode;
+  const ua = navigator.userAgent;
+  if(/Android/i.test(ua)){
+    // 앱이 없으면 자동으로 플레이스토어로 이동
+    location.href = `intent://${path}?${q}#Intent;scheme=nmap;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.nhn.android.nmap;end`;
+  }else if(/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)){
+    const t = Date.now();
+    location.href = `nmap://${path}?${q}`;
+    setTimeout(() => { if(!document.hidden && Date.now() - t < 2500) location.href = 'https://apps.apple.com/kr/app/id311867728'; }, 1500);
+  }else{
+    window.open(`https://map.naver.com/p/search/${encodeURIComponent(p.name)}?c=${p.lng},${p.lat},16,0,0,0,dh`, '_blank', 'noopener');
+  }
+}
+
+/* ---------- 평가 ---------- */
+let cur = null, curStar = 0;
+$('#bigStars').innerHTML = [1,2,3,4,5].map(i => `<button type="button" data-s="${i}" aria-label="별 ${i}개">★</button>`).join('');
+const paintStars = () => { document.querySelectorAll('#bigStars button').forEach(b => b.classList.toggle('on', +b.dataset.s <= curStar)); $('#starTxt').textContent = curStar ? `${curStar}점 · ${STAR_TXT[curStar]}` : '별을 눌러 평가해 주세요'; };
+$('#bigStars').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; curStar = +b.dataset.s; paintStars(); });
+function openRate(p){
+  cur = p; const r = ratings[p.id];
+  curStar = r?.star || 0;
+  $('#rName').textContent = p.name; $('#rSub').textContent = [p.cat, p.addr].filter(Boolean).join(' · ');
+  $('#rDate').value = r?.date || today(); $('#rMemo').value = r?.memo || '';
+  $('#rDel').hidden = !r; paintStars(); $('#rateDlg').showModal();
+}
+$('#rateForm').addEventListener('submit', e => {
+  e.preventDefault();
+  if(!curStar){ toast('별점을 먼저 선택해 주세요'); return; }
+  const p = cur;
+  ratings[p.id] = { id: p.id, name: p.name, cat: p.cat, addr: p.addr || '', lat: p.lat, lng: p.lng, url: p.url || '',
+    star: curStar, memo: $('#rMemo').value.trim(), date: $('#rDate').value || today(), ts: ratings[p.id]?.ts || Date.now() };
+  LS.set('ratings', ratings); $('#rateDlg').close(); toast('평가를 저장했어요');
+  refresh();
+});
+$('#rCancel').addEventListener('click', () => $('#rateDlg').close());
+$('#rDel').addEventListener('click', () => {
+  if($('#rDel').dataset.armed !== '1'){ $('#rDel').dataset.armed = '1'; $('#rDel').textContent = '정말 삭제'; return; }
+  delete ratings[cur.id]; LS.set('ratings', ratings); $('#rateDlg').close(); toast('평가를 삭제했어요'); refresh();
+});
+$('#rateDlg').addEventListener('close', () => { $('#rDel').dataset.armed = ''; $('#rDel').textContent = '삭제'; });
+const refresh = () => { if(st.items.length) renderList(); renderMine(); };
+
+/* ---------- 내 평점 ---------- */
+$('#sort2').addEventListener('change', renderMine);
+function renderMine(){
+  const L = Object.values(ratings);
+  const avg = L.length ? (L.reduce((s, r) => s + r.star, 0) / L.length).toFixed(1) : '-';
+  $('#stat').innerHTML = `<div><b>${L.length}</b><span>평가한 곳</span></div><div><b>${avg}</b><span>평균 별점</span></div><div><b>${L.filter(r => r.star === 5).length}</b><span>또 갈 곳 (5점)</span></div>`;
+  if($('#sort2').value === 'star') L.sort((a, b) => b.star - a.star || b.date.localeCompare(a.date)); else L.sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  $('#mineList').innerHTML = L.length ? L.map(r => {
+    const d = st.pos ? fmtDist(hav(st.pos, r)) : '';
+    return `<article class="card" data-id="${esc(r.id)}"><div class="ph">${art(r)}</div><div class="body">
+      <h3 class="name">${esc(r.name)}</h3>
+      <div class="meta">${d ? `<span class="dist">${d}</span>` : ''}<span>${esc(r.cat)}</span></div>
+      <div class="mine">${starStr(r.star)}<span class="small">${esc(r.date)} 방문</span></div>
+      ${r.memo ? `<div class="memo">${esc(r.memo)}</div>` : ''}
+      <div class="acts"><button class="btn nav" data-act="nav">네이버 길안내</button><button class="btn rate" data-act="rate">수정</button></div>
+    </div></article>`; }).join('') :
+    '<div class="empty"><b>아직 평가한 곳이 없어요</b>맛집에 다녀온 뒤 [★ 평가]를 눌러 별점을 남겨보세요.</div>';
+}
+
+/* ---------- 탭 ---------- */
+function showView(v){
+  $('#vFind').hidden = v !== 'find'; $('#vMine').hidden = v !== 'mine'; $('#ctrl').hidden = v !== 'find';
+  $('#tFind').setAttribute('aria-current', v === 'find'); $('#tMine').setAttribute('aria-current', v === 'mine');
+  if(v === 'mine') renderMine();
+}
+$('#tFind').addEventListener('click', () => showView('find'));
+$('#tMine').addEventListener('click', () => showView('mine'));
+
+/* ---------- 설정 ---------- */
+$('#setBtn').addEventListener('click', () => { $('#kKey').value = cfg.key; $('#mode').value = cfg.mode; $('#bTxt').hidden = true; $('#setDlg').showModal(); });
+$('#sClose').addEventListener('click', () => $('#setDlg').close());
+$('#setForm').addEventListener('submit', e => { e.preventDefault(); cfg = { key: $('#kKey').value.trim(), mode: $('#mode').value }; LS.set('cfg', cfg); $('#setDlg').close(); toast('설정을 저장했어요'); if(st.pos) search(false); });
+$('#bCopy').addEventListener('click', async () => {
+  const txt = JSON.stringify(ratings);
+  try{ await navigator.clipboard.writeText(txt); toast(`${Object.keys(ratings).length}곳 평점을 복사했어요. 메모장 등에 보관하세요`); }
+  catch(e){ const t = $('#bTxt'); t.hidden = false; t.value = txt; t.select(); toast('복사가 막혀 있어요. 아래 내용을 직접 복사하세요'); }
+});
+$('#bLoad').addEventListener('click', () => {
+  const t = $('#bTxt');
+  if(t.hidden || !t.value.trim()){ t.hidden = false; t.value = ''; t.focus(); return; }
+  try{ const o = JSON.parse(t.value); let n = 0;
+    Object.values(o).forEach(r => { if(r && r.id && r.name && r.star >= 1 && r.star <= 5){ ratings[r.id] = r; n++; } });
+    LS.set('ratings', ratings); toast(`${n}곳 평점을 복원했어요`); t.value = ''; t.hidden = true; refresh();
+  }catch(e){ toast('백업 형식이 올바르지 않아요'); }
+});
+
+renderMine();
+}
+</script>
+</body>
+</html>
