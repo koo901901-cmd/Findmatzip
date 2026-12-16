@@ -47,6 +47,11 @@ h1{font-size:28px;line-height:1.1;margin:0;flex:1;letter-spacing:-.02em}
 .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:rgba(0,0,0,.18);padding:4px;border-radius:14px}
 .seg button{height:44px;border:0;border-radius:11px;background:transparent;color:#fff;font-weight:700;font-size:17px}
 .seg button[aria-pressed=true]{background:#fff;color:var(--red2)}
+.seg2{grid-template-columns:repeat(2,minmax(0,1fr))}.seg2 button{font-size:15px}
+.townf{margin-top:8px}
+.townf input{width:100%;height:48px;border:0;border-radius:12px;padding:0 14px;font-size:16px;background:#fff;color:#1d1512}
+.recent{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.recent button{height:32px;padding:0 12px;border-radius:99px;border:0;background:rgba(255,255,255,.22);color:#fff;font-size:13px;font-weight:600}
 .chips{display:flex;gap:6px;overflow-x:auto;margin:10px -2px 0;padding:2px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
 .chips button{flex:none;height:36px;padding:0 14px;border-radius:99px;border:1.5px solid rgba(255,255,255,.55);background:transparent;color:#fff;font-size:14px;font-weight:600}
@@ -135,7 +140,13 @@ label.f{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
   </div>
   <div class="loc"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg><span id="locTxt">아직 위치를 확인하지 않았어요</span></div>
   <div class="ctrl" id="ctrl">
-    <p class="lbl">검색 반경</p>
+    <p class="lbl">어디서 찾을까요?</p>
+    <div class="seg seg2" id="wMode"><button data-w="gps">현재 위치 (GPS)</button><button data-w="town">동네 직접 입력</button></div>
+    <form class="townf" id="townForm" hidden>
+      <input id="townIn" enterkeyhint="search" autocomplete="off" placeholder="동네·역 이름 (예: 망원동, 강남역)" aria-label="동네 이름">
+      <div class="recent" id="recent"></div>
+    </form>
+    <p class="lbl" style="margin-top:12px">검색 반경</p>
     <div class="seg" id="radius">
       <button data-r="3000">3km</button><button data-r="5000">5km</button><button data-r="10000">10km</button>
     </div>
@@ -243,7 +254,31 @@ paintRadius(); paintCats();
 $('#radius').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; st.radius = +b.dataset.r; LS.set('radius', st.radius); paintRadius(); if(st.pos) restart(); });
 $('#cats').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; st.cat = b.dataset.k; paintCats(); if(st.pos) restart(); });
 async function restart(){ if(busy){ ctl?.abort(); while(busy) await new Promise(r => setTimeout(r, 50)); } search(false); }
-$('#goBtn').addEventListener('click', () => search(true));
+/* ---------- 현재 위치 / 동네 직접 입력 ---------- */
+st.wmode = LS.get('wmode', 'gps');
+let recent = LS.get('recentTowns', []);
+function paintWhere(){
+  document.querySelectorAll('#wMode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === st.wmode));
+  $('#townForm').hidden = st.wmode !== 'town';
+  $('#recent').innerHTML = recent.map(t => `<button type="button" data-t="${esc(t)}">${esc(t)}</button>`).join('');
+  if(!busy) goIdle();
+}
+$('#wMode').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return;
+  st.wmode = b.dataset.w; LS.set('wmode', st.wmode); paintWhere();
+  if(st.wmode === 'town'){ $('#townIn').focus(); } else { st.manual = false; }
+});
+$('#recent').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; $('#townIn').value = b.dataset.t; goTown(); });
+$('#townForm').addEventListener('submit', e => { e.preventDefault(); $('#townIn').blur(); goTown(); });
+async function goTown(){
+  const q = $('#townIn').value.trim();
+  if(!q){ toast('동네나 역 이름을 입력해 주세요'); $('#townIn').focus(); return; }
+  const go = $('#goBtn'); go.querySelector('span').textContent = `"${q}" 위치 찾는 중…`;
+  try{ st.pos = await geocode(q); }catch(err){ toast(err.message); goIdle(); return; }
+  st.manual = true; st.town = null;
+  recent = [q, ...recent.filter(t => t !== q)].slice(0, 5); LS.set('recentTowns', recent); paintWhere();
+  search(false);
+}
+$('#goBtn').addEventListener('click', () => { if(busy) return search(); st.wmode === 'town' ? goTown() : search(true); });
 $('#sort').addEventListener('change', e => { st.sort = e.target.value; renderList(); });
 
 /* ---------- 위치 ---------- */
@@ -291,8 +326,12 @@ async function townName(pos){
 }
 async function geocode(q){
   if(cfg.key){
-    const j = await kakao('/v2/local/search/keyword.json', { query: q, size: 1 });
-    const d = j.documents[0]; if(d) return { lat: +d.y, lng: +d.x, acc: 0, label: d.place_name };
+    try{
+      const a = await kakao('/v2/local/search/address.json', { query: q, size: 1 });
+      const d0 = a.documents[0]; if(d0) return { lat: +d0.y, lng: +d0.x, acc: 0, label: q };
+      const j = await kakao('/v2/local/search/keyword.json', { query: q, size: 1 });
+      const d = j.documents[0]; if(d) return { lat: +d.y, lng: +d.x, acc: 0, label: q };
+    }catch(e){}
   }
   const r = await fetchT(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=kr&accept-language=ko&q=${encodeURIComponent(q)}`);
   const d = (await r.json())[0];
@@ -446,7 +485,8 @@ async function fromOSM(){
 
 /* ---------- 검색 ---------- */
 let busy = false;
-const goIdle = () => { const go = $('#goBtn'); go.classList.remove('stop'); go.querySelector('span').textContent = st.pos ? '다시 찾기 (현재 위치)' : '내 주변 맛집 찾기'; };
+const goIdle = () => { const go = $('#goBtn'); go.classList.remove('stop');
+  go.querySelector('span').textContent = st.wmode === 'town' ? '이 동네 맛집 찾기' : st.pos && !st.manual ? '다시 찾기 (현재 위치)' : '내 주변 맛집 찾기'; };
 async function search(relocate){
   if(busy){ ctl?.abort(); return; }   // 검색 중에 돋보기 버튼 = 멈춤
   busy = true; ctl = new AbortController(); st.warn = '';
@@ -697,6 +737,7 @@ $('#instBtn').addEventListener('click', async () => {
 window.addEventListener('appinstalled', () => { $('#instBtn').hidden = true; });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+paintWhere();
 renderMine();
 }
 </script>
