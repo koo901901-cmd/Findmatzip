@@ -41,7 +41,8 @@ h1{font-size:28px;line-height:1.1;margin:0;flex:1;letter-spacing:-.02em}
 .go.stop{background:#fff;color:var(--red2)}
 .go.stop .ic-search{display:none}.go.stop .ic-stop{display:block}
 
-main{max-width:760px;margin:auto;padding:16px}
+body{display:flex;flex-direction:column;min-height:100dvh}
+main{max-width:760px;width:100%;margin:0 auto;padding:16px;flex:1;display:flex;flex-direction:column}
 .bar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 .bar .count{flex:1;font-weight:700}
 .bar select{height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-size:15px}
@@ -103,6 +104,7 @@ label.f{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
 .btn.pri{background:var(--red);border-color:var(--red);color:#fff}
 .small{font-size:13px;color:var(--mute)}
 .small a{color:var(--red)}
+.credit{text-align:right;font-size:13px;color:var(--mute);margin:auto 0 0;padding-top:24px}
 #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#1d1512;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;max-width:90vw}
 #toast.show{opacity:1}
 </style>
@@ -146,6 +148,7 @@ label.f{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
     </div>
     <div class="list" id="mineList"></div>
   </section>
+  <footer class="credit">Made by Ian Koo</footer>
 </main>
 
 <nav class="tabs">
