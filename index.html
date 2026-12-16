@@ -367,21 +367,49 @@ async function kakao(path, params){
   }
   return r.json();
 }
+/* 반경을 구역으로 나누기: 가운데 1곳 + 바깥 고리들. 구역마다 따로 검색해 먼 동네도 빠짐없이 */
+function zones(){
+  const R = st.radius, cos = Math.cos(st.pos.lat * Math.PI / 180), Z = [];
+  const plan = R <= 3000 ? [[0, R]] :
+               R <= 5000 ? [[0, R * .45], [R * .65, R * .4, 6]] :
+                           [[0, R * .3], [R * .5, R * .27, 6], [R * .82, R * .22, 10]];
+  plan.forEach(([d, r, n = 1], ri) => { for(let a = 0; a < n; a++){ const g = 2 * Math.PI * a / n + ri * .3;
+    Z.push({ lat: st.pos.lat + d * Math.cos(g) / 111320, lng: st.pos.lng + d * Math.sin(g) / (111320 * cos), r: Math.round(Math.min(r, 20000)) }); } });
+  return Z;
+}
+/* 거리대(가까운 / 중간 / 먼)를 번갈아 섞기: 각 거리대 안에서는 원래 순서(추천·리뷰 순) 유지 */
+function mixBands(list){
+  if(st.radius <= 3000) return list;
+  const bands = [[], [], []]; list.forEach(p => bands[Math.min(2, Math.floor(p.dist / (st.radius / 3)))].push(p));
+  const mix = []; for(let i = 0; mix.length < list.length; i++) bands.forEach(b => b[i] && mix.push(b[i]));
+  return mix;
+}
+async function pool(items, n, fn){ const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while(i < items.length){ const k = i++; out[k] = await fn(items[k], k); } })); return out; }
 async function fromKakao(){
   const c = CATS.find(x => x.k === st.cat);
-  const base = { query: c.q, x: st.pos.lng, y: st.pos.lat, radius: st.radius, size: 15, sort: 'accuracy' };
-  if(st.cat !== 'cafe' && st.cat !== 'mkt') base.category_group_code = 'FD6';
-  const out = [], seen = new Set();
-  for(let page = 1; page <= 3; page++){
-    const j = await kakao('/v2/local/search/keyword.json', { ...base, page });
-    j.documents.forEach(d => { if(seen.has(d.id)) return; seen.add(d.id);
-      if(st.cat === 'mkt' && !/시장/.test(d.category_name + d.place_name)) return;
-      out.push({ id: 'k' + d.id, name: d.place_name, cat: (d.category_name || '').split('>').slice(1).map(s => s.trim()).join(' · ') || '음식점',
-        addr: d.road_address_name || d.address_name, phone: d.phone, lat: +d.y, lng: +d.x, dist: +d.distance || hav(st.pos, {lat:+d.y, lng:+d.x}),
-        url: d.place_url, rank: out.length + 1, region: (d.address_name || '').split(' ').slice(1, 3).join(' ') }); });
-    if(j.meta.is_end) break;
-  }
-  return out;
+  const Z = zones(), pages = Z.length > 1 ? 2 : 3;
+  const lists = await pool(Z, 6, async z => {
+    const base = { query: c.q, x: z.lng, y: z.lat, radius: z.r, size: 15, sort: 'accuracy' };
+    if(st.cat !== 'cafe' && st.cat !== 'mkt') base.category_group_code = 'FD6';
+    const L = [];
+    for(let page = 1; page <= pages; page++){
+      const j = await kakao('/v2/local/search/keyword.json', { ...base, page });
+      L.push(...j.documents); if(j.meta.is_end) break;
+    }
+    return L;
+  });
+  // 구역별 1위, 2위…를 번갈아 섞기 → 가까운 곳과 먼 곳이 고르게 섞인 추천 순서
+  const out = [], seen = new Set(), max = Math.max(...lists.map(l => l.length));
+  for(let pos = 0; pos < max; pos++) lists.forEach(L => { const d = L[pos]; if(!d || seen.has(d.id)) return; seen.add(d.id);
+    if(st.cat === 'mkt' && !/시장/.test(d.category_name + d.place_name)) return;
+    const lat = +d.y, lng = +d.x, dist = hav(st.pos, { lat, lng });
+    if(dist > st.radius) return;
+    out.push({ id: 'k' + d.id, name: d.place_name, cat: (d.category_name || '').split('>').slice(1).map(s => s.trim()).join(' · ') || '음식점',
+      addr: d.road_address_name || d.address_name, phone: d.phone, lat, lng, dist,
+      url: d.place_url, rank: out.length + 1, region: (d.address_name || '').split(' ').slice(1, 3).join(' ') }); });
+  st.zoneCount = Z.length;
+  return mixBands(out).slice(0, 150).map((p, i) => ({ ...p, rank: i + 1 }));
 }
 async function kakaoImage(p){
   if(imgCache[p.id] !== undefined) return imgCache[p.id];
@@ -449,6 +477,7 @@ async function fromNaver(){
   let out = [...map.values()].filter(p => p.dist <= st.radius);
   if(st.cat === 'mkt') out = out.filter(p => /시장/.test(p.cat + p.name));
   out.sort((a, b) => b.score - a.score || b.hits - a.hits || a.dist - b.dist);
+  out = mixBands(out);
   st.naverInfo = { towns: towns.length, queries: qs.length };
   return out.map((p, i) => ({ ...p, rank: i + 1 }));
 }
@@ -479,8 +508,9 @@ async function fromOSM(){
     .filter(p => p.lat && p.name);
   if(c.m && st.cat !== 'cafe' && st.cat !== 'mkt') out = out.filter(p => c.m.test(p.cat + ' ' + p.name));
   // 추천순: 정보가 풍부한 곳 + 가까운 곳 가중
-  out.sort((a, b) => (b.score*700 - b.dist) - (a.score*700 - a.dist));
-  return out.slice(0, 60).map((p, i) => ({ ...p, rank: i + 1 }));
+  // 정보가 풍부한 곳 우선, 거리대(가까운/중간/먼)를 번갈아 섞어 반경 전체에서 고르게
+  out.sort((a, b) => b.score - a.score || a.dist - b.dist);
+  return mixBands(out).slice(0, 120).map((p, i) => ({ ...p, rank: i + 1 }));
 }
 
 /* ---------- 검색 ---------- */
@@ -562,12 +592,13 @@ function renderList(){
   else if(st.sort === 'mine') L.sort((a, b) => (ratings[b.id]?.star || 0) - (ratings[a.id]?.star || 0) || a.rank - b.rank);
   else L.sort((a, b) => a.rank - b.rank);
   $('#bar').hidden = false;
-  $('#count').textContent = `${L.length}곳 · 반경 ${st.radius/1000}km`;
+  const far = st.radius > 3000 ? L.filter(p => p.dist > 3000).length : 0;
+  $('#count').textContent = `${L.length}곳 · 반경 ${st.radius/1000}km` + (far ? ` (3km 밖 ${far}곳)` : '');
   const n = $('#srcNote'); n.hidden = false;
   const what = st.cat === 'mkt' ? '전통시장' : '맛집';
   $('#sort').options[0].textContent = st.src === 'naver' ? '리뷰 많은 순' : '추천순';
   n.textContent = st.src === 'naver' ? `네이버 지역검색 블로그·카페 리뷰 많은 순 · 주변 ${st.naverInfo?.towns || 1}개 동을 검색해 반경 안만 모았어요${cfg.key ? ' · 사진은 카카오 이미지 검색' : ''}` :
-    st.src === 'kakao' ? `카카오 장소 검색 "${what}" 정확도순 결과 (최대 45곳) · 사진은 카카오 이미지 검색 대표 이미지` :
+    st.src === 'kakao' ? `카카오 장소 검색 "${what}" · 반경을 ${st.zoneCount || 1}개 구역으로 나눠 구역별 상위를 번갈아 추천 · 사진은 카카오 이미지 검색 대표 이미지` :
     'OpenStreetMap 데이터 (키 없이 동작) · 설정에서 카카오 키를 넣으면 더 많은 국내 맛집과 실제 사진을 볼 수 있어요';
   if(st.warn) n.textContent = st.warn;
   if(!L.length){ $('#list').innerHTML = `<div class="empty"><b>주변에서 찾지 못했어요</b>반경을 넓히거나 다른 종류를 골라보세요.${st.src === 'osm' ? '<br>지금은 OpenStreetMap 데이터라 국내 식당이 적어요. 설정에 카카오 REST API 키를 넣으면 훨씬 많이 나와요.' : ''}</div>`; return; }
