@@ -191,6 +191,10 @@ label.f{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
   <select id="mode" style="width:100%;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:16px">
     <option value="car">자동차 (내비게이션)</option><option value="walk">도보</option><option value="public">대중교통</option>
   </select>
+  <label class="f">가족과 키 같이 쓰기</label>
+  <button type="button" class="btn" id="shareKey" style="width:100%;height:46px;justify-content:center">가족에게 보낼 링크 복사</button>
+  <p class="small" style="margin-top:6px">이 링크로 열면 그 폰에도 카카오 키가 자동으로 저장돼요. 키가 들어 있으니 가족에게만 보내주세요.</p>
+  <textarea id="shareTxt" hidden readonly style="margin-top:6px"></textarea>
   <label class="f">평점 백업</label>
   <div class="row" style="margin-top:4px"><button type="button" class="btn" id="bCopy">백업 복사</button><button type="button" class="btn" id="bLoad">붙여넣기 복원</button></div>
   <textarea id="bTxt" hidden style="margin-top:8px" placeholder="백업 내용을 붙여넣고 [붙여넣기 복원]을 다시 누르세요"></textarea>
@@ -586,6 +590,20 @@ $('#bLoad').addEventListener('click', () => {
     Object.values(o).forEach(r => { if(r && r.id && r.name && r.star >= 1 && r.star <= 5){ ratings[r.id] = r; n++; } });
     LS.set('ratings', ratings); toast(`${n}곳 평점을 복원했어요`); t.value = ''; t.hidden = true; refresh();
   }catch(e){ toast('백업 형식이 올바르지 않아요'); }
+});
+
+/* ---------- 공유 링크로 받은 카카오 키 ---------- */
+if(location.hash.startsWith('#k=')){
+  const k = decodeURIComponent(location.hash.slice(3)).trim();
+  history.replaceState(null, '', location.pathname + location.search);   // 주소창에서 키 지우기
+  if(/^[0-9a-f]{20,64}$/i.test(k)){ cfg = { ...cfg, key: k }; LS.set('cfg', cfg); setTimeout(() => toast('카카오 키가 연결됐어요. 바로 맛집을 찾아보세요!'), 400); }
+}
+$('#shareKey').addEventListener('click', async () => {
+  const k = $('#kKey').value.trim() || cfg.key;
+  if(!k){ toast('먼저 카카오 REST API 키를 넣어주세요'); return; }
+  const link = location.origin + location.pathname + '#k=' + encodeURIComponent(k);
+  try{ await navigator.clipboard.writeText(link); toast('링크를 복사했어요. 카톡에 붙여넣어 보내주세요'); $('#shareTxt').hidden = true; }
+  catch(e){ const t = $('#shareTxt'); t.hidden = false; t.value = link; t.select(); toast('아래 링크를 길게 눌러 복사해 주세요'); }
 });
 
 /* ---------- 앱 설치 ---------- */
