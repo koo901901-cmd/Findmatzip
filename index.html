@@ -65,6 +65,10 @@ main{max-width:760px;margin:auto;padding:16px}
 @media(max-width:420px){.acts .btn{height:38px;padding:0 10px}.btn.nav{min-width:0;flex-basis:100%}}
 .empty{text-align:center;color:var(--mute);padding:40px 10px}
 .empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+.manual{display:flex;gap:6px;margin-top:16px;flex-wrap:wrap}
+.manual input{flex:1 1 180px;height:46px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0 12px;font-size:16px}
+.manual .btn{height:46px}
+.loc b{font-weight:800}
 .skel{height:132px;border-radius:18px;background:linear-gradient(90deg,var(--soft),var(--line),var(--soft));background-size:200% 100%;animation:sh 1.2s infinite}
 @keyframes sh{to{background-position:-200% 0}}
 @media(prefers-reduced-motion:reduce){.skel{animation:none}}
@@ -194,7 +198,8 @@ const CATS = [
   {k:'wes', t:'양식', q:'양식 맛집', m:/양식|이탈리|파스타|피자|스테이크|버거|햄버거|italian|pizza|burger|steak/i},
   {k:'asn', t:'아시안', q:'아시아음식 맛집', m:/아시아|베트남|태국|인도|쌀국수|vietnam|thai|indian/i},
   {k:'snk', t:'분식', q:'분식 맛집', m:/분식|떡볶이|김밥/i},
-  {k:'cafe', t:'카페·디저트', q:'디저트 카페', m:/카페|디저트|베이커리|cafe|coffee|bakery|dessert/i}
+  {k:'cafe', t:'카페·디저트', q:'디저트 카페', m:/카페|디저트|베이커리|cafe|coffee|bakery|dessert/i},
+  {k:'mkt', t:'재래시장', q:'전통시장', m:/시장|market/i}
 ];
 let st = { radius: LS.get('radius', 3000), cat: 'all', pos: null, items: [], sort: 'rec', src: '' };
 let ratings = LS.get('ratings', {});   // id -> {id,name,cat,addr,lat,lng,star,memo,date,ts}
@@ -213,14 +218,57 @@ $('#goBtn').addEventListener('click', () => search(true));
 $('#sort').addEventListener('change', e => { st.sort = e.target.value; renderList(); });
 
 /* ---------- 위치 ---------- */
-function locate(){
-  return new Promise((res, rej) => {
-    if(!navigator.geolocation) return rej(new Error('이 브라우저는 위치 기능을 지원하지 않아요.'));
-    navigator.geolocation.getCurrentPosition(
-      p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
-      err => rej(new Error(err.code === 1 ? '위치 권한이 거부되었어요. 브라우저 설정에서 위치 허용 후 다시 시도해 주세요.' : '현재 위치를 가져오지 못했어요. GPS를 켜고 다시 시도해 주세요.')),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
-  });
+const INAPP = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps|; wv\)/i.test(navigator.userAgent);
+const getPos = (o) => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(
+  p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }), rej, o));
+async function locate(){
+  if(!window.isSecureContext) throw locErr('https 주소에서만 위치를 쓸 수 있어요. https://로 시작하는 주소로 열어주세요.');
+  if(!navigator.geolocation) throw locErr('이 브라우저는 위치 기능을 지원하지 않아요. 크롬이나 삼성 인터넷으로 열어주세요.');
+  try{
+    // 1차: GPS 정밀 위치 (실내에선 늦거나 실패할 수 있음)
+    return await getPos({ enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+  }catch(e){
+    if(e.code === 1) throw locErr(denyMsg());
+    try{
+      // 2차: 와이파이·기지국 기반 대략 위치
+      return await getPos({ enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+    }catch(e2){
+      if(e2.code === 1) throw locErr(denyMsg());
+      throw locErr('위치를 잡지 못했어요. 휴대폰 상단을 내려 [위치]가 켜져 있는지 확인하고, 실내라면 창가에서 다시 시도해 주세요.');
+    }
+  }
+}
+function denyMsg(){
+  if(INAPP) return '앱 안의 브라우저(카카오톡 등)에서는 위치가 막힐 수 있어요. 오른쪽 위 메뉴 → [다른 브라우저로 열기]로 크롬이나 삼성 인터넷에서 열어주세요.';
+  return '위치 권한이 꺼져 있어요. 주소창 왼쪽 자물쇠(또는 ⋮ → 설정 → 사이트 설정 → 위치)에서 이 사이트를 [허용]으로 바꾸고, 휴대폰 설정 → 애플리케이션 → 브라우저 → 권한 → 위치도 [허용]인지 확인해 주세요.';
+}
+function locErr(m){ const e = new Error(m); e.loc = true; return e; }
+
+/* ---------- 동네 이름 ---------- */
+async function townName(pos){
+  try{
+    if(cfg.key){
+      const j = await kakao('/v2/local/geo/coord2regioncode.json', { x: pos.lng, y: pos.lat });
+      const d = j.documents.find(x => x.region_type === 'H') || j.documents[0];
+      if(d) return { gu: d.region_2depth_name, dong: d.region_3depth_name || d.region_2depth_name };
+    }
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=ko&lat=${pos.lat}&lon=${pos.lng}`);
+    const a = (await r.json()).address || {};
+    const dong = a.quarter || a.suburb || a.neighbourhood || a.village || a.town || a.borough || a.city_district;
+    const gu = a.borough || a.city_district || a.county || a.city;
+    if(dong) return { gu: gu !== dong ? gu : '', dong };
+  }catch(e){}
+  return null;
+}
+async function geocode(q){
+  if(cfg.key){
+    const j = await kakao('/v2/local/search/keyword.json', { query: q, size: 1 });
+    const d = j.documents[0]; if(d) return { lat: +d.y, lng: +d.x, acc: 0, label: d.place_name };
+  }
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=kr&accept-language=ko&q=${encodeURIComponent(q)}`);
+  const d = (await r.json())[0];
+  if(!d) throw new Error(`"${q}" 위치를 찾지 못했어요. 동 이름이나 역 이름으로 다시 입력해 주세요.`);
+  return { lat: +d.lat, lng: +d.lon, acc: 0, label: q };
 }
 const hav = (a, b) => { const R = 6371000, r = x => x*Math.PI/180; const dLat = r(b.lat-a.lat), dLng = r(b.lng-a.lng);
   const h = Math.sin(dLat/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLng/2)**2; return 2*R*Math.asin(Math.sqrt(h)); };
@@ -238,11 +286,12 @@ async function kakao(path, params){
 async function fromKakao(){
   const c = CATS.find(x => x.k === st.cat);
   const base = { query: c.q, x: st.pos.lng, y: st.pos.lat, radius: st.radius, size: 15, sort: 'accuracy' };
-  if(st.cat !== 'cafe') base.category_group_code = 'FD6';
+  if(st.cat !== 'cafe' && st.cat !== 'mkt') base.category_group_code = 'FD6';
   const out = [], seen = new Set();
   for(let page = 1; page <= 3; page++){
     const j = await kakao('/v2/local/search/keyword.json', { ...base, page });
     j.documents.forEach(d => { if(seen.has(d.id)) return; seen.add(d.id);
+      if(st.cat === 'mkt' && !/시장/.test(d.category_name + d.place_name)) return;
       out.push({ id: 'k' + d.id, name: d.place_name, cat: (d.category_name || '').split('>').slice(1).map(s => s.trim()).join(' · ') || '음식점',
         addr: d.road_address_name || d.address_name, phone: d.phone, lat: +d.y, lng: +d.x, dist: +d.distance || hav(st.pos, {lat:+d.y, lng:+d.x}),
         url: d.place_url, rank: out.length + 1, region: (d.address_name || '').split(' ').slice(1, 3).join(' ') }); });
@@ -264,19 +313,19 @@ async function kakaoImage(p){
 /* ---------- 데이터: OpenStreetMap (키 없을 때) ---------- */
 async function fromOSM(){
   const { lat, lng } = st.pos, r = st.radius;
-  const amen = st.cat === 'cafe' ? 'cafe|ice_cream' : 'restaurant|fast_food|food_court';
+  const amen = st.cat === 'cafe' ? 'cafe|ice_cream' : st.cat === 'mkt' ? 'marketplace' : 'restaurant|fast_food|food_court';
   const q = `[out:json][timeout:25];(node["amenity"~"^(${amen})$"]["name"](around:${r},${lat},${lng});way["amenity"~"^(${amen})$"]["name"](around:${r},${lat},${lng}););out center 400;`;
   const r1 = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type':'application/x-www-form-urlencoded'} });
   if(!r1.ok) throw new Error('지도 데이터 서버가 바빠요. 잠시 후 다시 시도해 주세요.');
   const j = await r1.json();
   const c = CATS.find(x => x.k === st.cat);
   let out = j.elements.map(e => { const t = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon;
-    const cat = [t.cuisine, t.amenity === 'fast_food' ? '패스트푸드' : t.amenity === 'cafe' ? '카페' : ''].filter(Boolean).join(' · ').replace(/_/g, ' ').replace(/;/g, ', ') || '음식점';
+    const cat = [t.cuisine, t.amenity === 'fast_food' ? '패스트푸드' : t.amenity === 'cafe' ? '카페' : t.amenity === 'marketplace' ? '전통시장' : ''].filter(Boolean).join(' · ').replace(/_/g, ' ').replace(/;/g, ', ') || '음식점';
     const filled = ['cuisine','opening_hours','phone','website','addr:street','image'].filter(k => t[k]).length;
     return { id: 'o' + e.id, name: t['name:ko'] || t.name, cat, addr: [t['addr:city'], t['addr:district'], t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '),
       phone: t.phone || t['contact:phone'], lat: la, lng: lo, dist: hav(st.pos, {lat: la, lng: lo}), url: `https://map.naver.com/p/search/${encodeURIComponent(t.name)}`, score: filled }; })
     .filter(p => p.lat && p.name);
-  if(c.m && st.cat !== 'cafe') out = out.filter(p => c.m.test(p.cat + ' ' + p.name));
+  if(c.m && st.cat !== 'cafe' && st.cat !== 'mkt') out = out.filter(p => c.m.test(p.cat + ' ' + p.name));
   // 추천순: 정보가 풍부한 곳 + 가까운 곳 가중
   out.sort((a, b) => (b.score*700 - b.dist) - (a.score*700 - a.dist));
   return out.slice(0, 60).map((p, i) => ({ ...p, rank: i + 1 }));
@@ -290,20 +339,37 @@ async function search(relocate){
   $('#list').innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
   showView('find');
   try{
-    if(relocate || !st.pos){ $('#locTxt').textContent = 'GPS로 위치 확인 중…'; st.pos = await locate(); }
-    $('#locTxt').textContent = `현재 위치 기준 반경 ${st.radius/1000}km · 정확도 ±${Math.round(st.pos.acc || 0)}m`;
+    if(relocate || !st.pos){ $('#locTxt').textContent = 'GPS로 위치 확인 중…'; st.pos = await locate(); st.town = null; st.manual = false;
+      townName(st.pos).then(t => { st.town = t; paintLoc(); }); }
+    paintLoc();
     st.src = cfg.key ? 'kakao' : 'osm';
     st.items = cfg.key ? await fromKakao() : await fromOSM();
     renderList();
   }catch(e){
     $('#bar').hidden = true; $('#srcNote').hidden = true;
-    $('#list').innerHTML = `<div class="empty"><b>앗, 문제가 생겼어요</b>${esc(e.message || '네트워크 오류')}</div>`;
-    if(!st.pos) $('#locTxt').textContent = '위치를 확인하지 못했어요';
+    $('#list').innerHTML = `<div class="empty"><b>${e.loc ? '위치를 잡지 못했어요' : '앗, 문제가 생겼어요'}</b>${esc(e.message || '네트워크 오류')}
+      ${e.loc ? `<form class="manual" id="manual"><input id="mq" placeholder="동네·역 이름 (예: 역삼동)" autocomplete="off"><button class="btn pri">이 위치로 찾기</button></form>
+      <button class="btn" id="retry" style="margin-top:8px">GPS 다시 시도</button>` : ''}</div>`;
+    if(e.loc){ st.pos = null; $('#locTxt').textContent = '위치를 확인하지 못했어요'; }
   }finally{ busy = false; go.disabled = false; go.querySelector('span').textContent = '다시 찾기 (현재 위치)'; }
 }
 
+function paintLoc(){
+  if(!st.pos) return;
+  const place = st.manual ? st.pos.label : st.town ? [st.town.gu, st.town.dong].filter(Boolean).join(' ') : '현재 위치';
+  const acc = !st.manual && st.pos.acc ? ` · ±${st.pos.acc < 1000 ? Math.round(st.pos.acc) + 'm' : (st.pos.acc/1000).toFixed(1) + 'km'}` : '';
+  $('#locTxt').innerHTML = `<b>${esc(place)}</b>&nbsp;기준 반경 ${st.radius/1000}km${esc(acc)}`;
+}
+$('#list').addEventListener('submit', async e => {
+  if(e.target.id !== 'manual') return; e.preventDefault();
+  const q = $('#mq').value.trim(); if(!q) return;
+  try{ st.pos = await geocode(q); st.manual = true; st.town = null; search(false); }catch(err){ toast(err.message); }
+});
+$('#list').addEventListener('click', e => { if(e.target.id === 'retry') search(true); });
+
 /* ---------- 그림 (사진 없을 때) ---------- */
 const ART = [
+  {m:/시장|market/i, bg:'#2b5d8a', fg:'#ffd34d', d:'<path d="M14 40 22 22h56l8 18z"/><path d="M14 40h72v6a9 9 0 0 1-18 0 9 9 0 0 1-18 0 9 9 0 0 1-18 0 9 9 0 0 1-18 0z" fill="#e8432e"/><rect x="20" y="52" width="60" height="28" fill="#fff"/><rect x="42" y="60" width="16" height="20" fill="#2b5d8a"/>'},
   {m:/카페|coffee|cafe|디저트|베이커리|bakery|ice/i, bg:'#7a4b2a', fg:'#f3d9b1', d:'<path d="M30 44h40v18a16 16 0 0 1-16 16h-8a16 16 0 0 1-16-16z"/><path d="M70 50h6a7 7 0 0 1 0 14h-6" fill="none" stroke="currentColor" stroke-width="5"/><path d="M40 30c0-6 6-6 6-12M52 30c0-6 6-6 6-12" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>'},
   {m:/일식|초밥|스시|sushi|japan|라멘|ramen|돈까스|우동/i, bg:'#1f3b4d', fg:'#fff', d:'<rect x="20" y="52" width="60" height="18" rx="9"/><path d="M24 52c4-14 48-14 52 0z" fill="#ff7b5c"/><path d="M26 56h48" stroke="#1f3b4d" stroke-width="3"/>'},
   {m:/중식|중국|chinese|짬뽕|짜장|마라/i, bg:'#b3201a', fg:'#ffd34d', d:'<path d="M22 50h56a28 28 0 0 1-56 0z"/><path d="M62 18 44 48M72 22 50 49" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>'},
@@ -329,7 +395,8 @@ function renderList(){
   $('#bar').hidden = false;
   $('#count').textContent = `${L.length}곳 · 반경 ${st.radius/1000}km`;
   const n = $('#srcNote'); n.hidden = false;
-  n.textContent = st.src === 'kakao' ? '카카오 장소 검색 "맛집" 정확도순 결과 (최대 45곳) · 사진은 카카오 이미지 검색 대표 이미지' :
+  const what = st.cat === 'mkt' ? '전통시장' : '맛집';
+  n.textContent = st.src === 'kakao' ? `카카오 장소 검색 "${what}" 정확도순 결과 (최대 45곳) · 사진은 카카오 이미지 검색 대표 이미지` :
     'OpenStreetMap 데이터 (키 없이 동작) · 설정에서 카카오 키를 넣으면 더 많은 국내 맛집과 실제 사진을 볼 수 있어요';
   if(!L.length){ $('#list').innerHTML = '<div class="empty"><b>주변에서 찾지 못했어요</b>반경을 넓히거나 다른 종류를 골라보세요.</div>'; return; }
   $('#list').innerHTML = L.map(card).join('');
