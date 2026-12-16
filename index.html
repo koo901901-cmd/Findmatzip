@@ -187,6 +187,9 @@ label.f{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
   <label class="f" for="kKey">카카오 REST API 키</label>
   <input id="kKey" autocomplete="off" spellcheck="false" placeholder="developers.kakao.com → 내 애플리케이션 → 앱 키">
   <p class="small" style="margin-top:6px">키는 이 휴대폰 브라우저에만 저장됩니다.</p>
+  <label class="f" for="nUrl">네이버 리뷰 서버 주소</label>
+  <input id="nUrl" autocomplete="off" spellcheck="false" inputmode="url" placeholder="https://….workers.dev">
+  <p class="small" style="margin-top:6px">넣으면 네이버 블로그·카페 리뷰 많은 순으로 보여줘요.</p>
   <label class="f" for="mode">길안내 이동수단</label>
   <select id="mode" style="width:100%;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:16px">
     <option value="car">자동차 (내비게이션)</option><option value="walk">도보</option><option value="public">대중교통</option>
@@ -352,6 +355,66 @@ async function kakaoImage(p){
   return imgCache[p.id];
 }
 
+/* ---------- 데이터: 네이버 (블로그·카페 리뷰 많은 순) ---------- */
+const NAVER_API_DEFAULT = '';   // Cloudflare Worker 주소를 여기에 넣으면 모든 폰에서 설정 없이 동작
+const naverApi = () => (cfg.naver || NAVER_API_DEFAULT).trim().replace(/\/+$/, '');
+const strip = t => String(t || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+const shortDong = d => d.replace(/제?\d+(?:\.\d+)?가?동$/, '동');   // 역삼1동 → 역삼동
+async function nearbyTowns(){
+  if(!st.town) st.town = await townName(st.pos).catch(() => null);
+  const m = new Map();   // 동 → 구
+  if(st.town) m.set(shortDong(st.town.dong), st.town.gu || '');
+  if(cfg.key){
+    // 반경 안 여러 지점의 행정동을 찾아 주변 동 목록 만들기
+    const rings = st.radius <= 3000 ? [0.55, 0.95] : st.radius <= 5000 ? [0.4, 0.8] : [0.3, 0.6, 0.9];
+    const pts = []; const cos = Math.cos(st.pos.lat * Math.PI / 180);
+    rings.forEach((f, ri) => { const n = 6 + ri * 3; for(let a = 0; a < n; a++){ const g = 2 * Math.PI * a / n + ri * .4, d = st.radius * f;
+      pts.push({ lat: st.pos.lat + d * Math.cos(g) / 111320, lng: st.pos.lng + d * Math.sin(g) / (111320 * cos) }); } });
+    const res = await Promise.all(pts.map(p => kakao('/v2/local/geo/coord2regioncode.json', { x: p.lng, y: p.lat }).catch(() => null)));
+    res.forEach(j => { const d = j?.documents?.find(x => x.region_type === 'H'); if(d?.region_3depth_name){ const k = shortDong(d.region_3depth_name); if(!m.has(k)) m.set(k, d.region_2depth_name); } });
+  }
+  return [...m].map(([dong, gu]) => ({ dong, gu }));
+}
+function naverQueries(towns){
+  const c = CATS.find(x => x.k === st.cat), Q = [];
+  const word = st.cat === 'all' ? '맛집' : st.cat === 'cafe' ? '카페' : st.cat === 'mkt' ? '시장' : c.t + ' 맛집';
+  towns.forEach(t => Q.push(`${t.dong} ${word}`));
+  const main = towns[0];
+  if(main && st.cat === 'all' && Q.length < 8) ['한식 맛집', '고기 맛집', '술집', '점심 맛집', '중식 맛집', '일식 맛집'].forEach(w => Q.push(`${main.dong} ${w}`));
+  if(main && st.cat === 'mkt') Q.push(`${main.gu} 전통시장`);
+  if(main?.gu && st.radius >= 5000) Q.push(`${main.gu} ${word}`);
+  return [...new Set(Q)].slice(0, 20);
+}
+async function fromNaver(){
+  const towns = await nearbyTowns();
+  if(!towns.length) throw new Error('동네 이름을 찾지 못했어요');
+  const qs = naverQueries(towns);
+  const u = new URL(naverApi()); qs.forEach(q => u.searchParams.append('q', q));
+  const r = await fetchT(u, {}, 20000);
+  if(!r.ok){ let m = ''; try{ m = (await r.json()).error || ''; }catch(e){} throw new Error(`네이버 서버 오류 (${r.status}${m ? ': ' + m : ''})`); }
+  const j = await r.json();
+  const fails = j.results.filter(x => x.error);
+  if(fails.length === j.results.length) throw new Error(`네이버 검색 실패 (${fails[0].error}: ${fails[0].message || ''})`);
+  const map = new Map();
+  j.results.forEach(res => (res.items || []).forEach((it, pos) => {
+    const lng = +it.mapx / 1e7, lat = +it.mapy / 1e7;
+    if(!(lat > 30 && lat < 40 && lng > 120 && lng < 135)) return;
+    const name = strip(it.title), addr = it.roadAddress || it.address || '';
+    const key = name.replace(/\s/g, '') + '|' + addr.split(' ').slice(0, 4).join('');
+    const o = map.get(key) || { id: 'n' + hashStr(key), name, cat: (it.category || '음식점').split('>').map(x => x.trim()).join(' · '),
+      addr, phone: it.telephone, lat, lng, dist: hav(st.pos, { lat, lng }), score: 0, hits: 0,
+      url: `https://map.naver.com/p/search/${encodeURIComponent(name + ' ' + addr.split(' ').slice(0, 3).join(' '))}`,
+      region: (it.address || addr).split(' ').slice(1, 3).join(' ') };
+    o.score += 6 - pos; o.hits++; map.set(key, o);
+  }));
+  let out = [...map.values()].filter(p => p.dist <= st.radius);
+  if(st.cat === 'mkt') out = out.filter(p => /시장/.test(p.cat + p.name));
+  out.sort((a, b) => b.score - a.score || b.hits - a.hits || a.dist - b.dist);
+  st.naverInfo = { towns: towns.length, queries: qs.length };
+  return out.map((p, i) => ({ ...p, rank: i + 1 }));
+}
+function hashStr(t){ let h = 0; for(let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+
 /* ---------- 데이터: OpenStreetMap (키 없을 때) ---------- */
 const CUISINE = {korean:'한식',chinese:'중식',japanese:'일식',sushi:'초밥',ramen:'라멘',italian:'이탈리안',pizza:'피자',burger:'버거',chicken:'치킨',fried_chicken:'치킨',coffee_shop:'커피',bakery:'베이커리',noodle:'국수',vietnamese:'베트남',thai:'태국',indian:'인도',american:'양식',western:'양식',barbecue:'고기구이',bbq:'고기구이',seafood:'해산물',steak_house:'스테이크',dessert:'디저트',ice_cream:'아이스크림',sandwich:'샌드위치',dumpling:'만두',regional:'향토음식',asian:'아시안',fish:'생선',soup:'국·탕',kebab:'케밥',mexican:'멕시칸',french:'프렌치',cake:'케이크',donut:'도넛',tea:'차'};
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
@@ -394,11 +457,21 @@ async function search(relocate){
     if(relocate || !st.pos){ $('#locTxt').textContent = 'GPS로 위치 확인 중…'; st.pos = await stopRace(locate()); st.town = null; st.manual = false;
       townName(st.pos).then(t => { st.town = t; paintLoc(); }); }
     paintLoc();
-    st.src = cfg.key ? 'kakao' : 'osm';
-    if(cfg.key){
-      try{ st.items = await fromKakao(); }
-      catch(e){ if(e.stop) throw e; st.warn = '카카오 검색 실패: ' + e.message + ' → OpenStreetMap 결과로 대신 보여드려요.'; st.src = 'osm'; st.items = await fromOSM(); }
-    }else st.items = await fromOSM();
+    st.items = [];
+    if(naverApi()){
+      st.src = 'naver';
+      try{ st.items = await fromNaver(); }
+      catch(e){ if(e.stop) throw e; st.warn = '네이버 검색 실패: ' + e.message + ' → 다른 데이터로 대신 보여드려요.'; }
+    }
+    if(st.src !== 'naver' || !st.items.length && st.warn){
+      const w = st.warn;
+      st.src = cfg.key ? 'kakao' : 'osm';
+      if(cfg.key){
+        try{ st.items = await fromKakao(); }
+        catch(e){ if(e.stop) throw e; st.warn = '카카오 검색 실패: ' + e.message + ' → OpenStreetMap 결과로 대신 보여드려요.'; st.src = 'osm'; st.items = await fromOSM(); }
+      }else st.items = await fromOSM();
+      if(w) st.warn = w + (st.warn && st.warn !== w ? ' / ' + st.warn : '');
+    }
     renderList();
   }catch(e){
     $('#bar').hidden = true; $('#srcNote').hidden = true;
@@ -452,7 +525,9 @@ function renderList(){
   $('#count').textContent = `${L.length}곳 · 반경 ${st.radius/1000}km`;
   const n = $('#srcNote'); n.hidden = false;
   const what = st.cat === 'mkt' ? '전통시장' : '맛집';
-  n.textContent = st.src === 'kakao' ? `카카오 장소 검색 "${what}" 정확도순 결과 (최대 45곳) · 사진은 카카오 이미지 검색 대표 이미지` :
+  $('#sort').options[0].textContent = st.src === 'naver' ? '리뷰 많은 순' : '추천순';
+  n.textContent = st.src === 'naver' ? `네이버 지역검색 블로그·카페 리뷰 많은 순 · 주변 ${st.naverInfo?.towns || 1}개 동을 검색해 반경 안만 모았어요${cfg.key ? ' · 사진은 카카오 이미지 검색' : ''}` :
+    st.src === 'kakao' ? `카카오 장소 검색 "${what}" 정확도순 결과 (최대 45곳) · 사진은 카카오 이미지 검색 대표 이미지` :
     'OpenStreetMap 데이터 (키 없이 동작) · 설정에서 카카오 키를 넣으면 더 많은 국내 맛집과 실제 사진을 볼 수 있어요';
   if(st.warn) n.textContent = st.warn;
   if(!L.length){ $('#list').innerHTML = `<div class="empty"><b>주변에서 찾지 못했어요</b>반경을 넓히거나 다른 종류를 골라보세요.${st.src === 'osm' ? '<br>지금은 OpenStreetMap 데이터라 국내 식당이 적어요. 설정에 카카오 REST API 키를 넣으면 훨씬 많이 나와요.' : ''}</div>`; return; }
@@ -462,7 +537,7 @@ function renderList(){
 function card(p){
   const r = ratings[p.id];
   return `<article class="card" data-id="${esc(p.id)}">
-    <div class="ph" data-ph="${esc(p.id)}">${art(p)}<span class="rank">${st.sort === 'rec' ? '추천 ' + p.rank : fmtDist(p.dist)}</span></div>
+    <div class="ph" data-ph="${esc(p.id)}">${art(p)}<span class="rank">${st.sort === 'rec' ? (st.src === 'naver' ? '리뷰 ' + p.rank + '위' : '추천 ' + p.rank) : fmtDist(p.dist)}</span></div>
     <div class="body">
       <h3 class="name">${esc(p.name)}</h3>
       <div class="meta"><span class="dist">${fmtDist(p.dist)}</span><span>${esc(p.cat)}</span></div>
@@ -477,7 +552,7 @@ function card(p){
 }
 let io;
 function loadImages(){
-  if(st.src !== 'kakao') return;
+  if(!cfg.key || st.src === 'osm') return;
   io?.disconnect();
   io = new IntersectionObserver(es => es.forEach(async e => {
     if(!e.isIntersecting) return; io.unobserve(e.target);
@@ -575,9 +650,9 @@ $('#tFind').addEventListener('click', () => showView('find'));
 $('#tMine').addEventListener('click', () => showView('mine'));
 
 /* ---------- 설정 ---------- */
-$('#setBtn').addEventListener('click', () => { $('#kKey').value = cfg.key; $('#mode').value = cfg.mode; $('#bTxt').hidden = true; $('#setDlg').showModal(); });
+$('#setBtn').addEventListener('click', () => { $('#kKey').value = cfg.key; $('#nUrl').value = cfg.naver || ''; $('#mode').value = cfg.mode; $('#bTxt').hidden = true; $('#setDlg').showModal(); });
 $('#sClose').addEventListener('click', () => $('#setDlg').close());
-$('#setForm').addEventListener('submit', e => { e.preventDefault(); cfg = { key: $('#kKey').value.trim(), mode: $('#mode').value }; LS.set('cfg', cfg); $('#setDlg').close(); toast('설정을 저장했어요'); if(st.pos) search(false); });
+$('#setForm').addEventListener('submit', e => { e.preventDefault(); cfg = { key: $('#kKey').value.trim(), naver: $('#nUrl').value.trim(), mode: $('#mode').value }; LS.set('cfg', cfg); $('#setDlg').close(); toast('설정을 저장했어요'); if(st.pos) search(false); });
 $('#bCopy').addEventListener('click', async () => {
   const txt = JSON.stringify(ratings);
   try{ await navigator.clipboard.writeText(txt); toast(`${Object.keys(ratings).length}곳 평점을 복사했어요. 메모장 등에 보관하세요`); }
@@ -593,15 +668,19 @@ $('#bLoad').addEventListener('click', () => {
 });
 
 /* ---------- 공유 링크로 받은 카카오 키 ---------- */
-if(location.hash.startsWith('#k=')){
-  const k = decodeURIComponent(location.hash.slice(3)).trim();
+if(/^#[kn]=/.test(location.hash)){
+  const h = new URLSearchParams(location.hash.slice(1)), k = (h.get('k') || '').trim(), n = (h.get('n') || '').trim();
   history.replaceState(null, '', location.pathname + location.search);   // 주소창에서 키 지우기
-  if(/^[0-9a-f]{20,64}$/i.test(k)){ cfg = { ...cfg, key: k }; LS.set('cfg', cfg); setTimeout(() => toast('카카오 키가 연결됐어요. 바로 맛집을 찾아보세요!'), 400); }
+  let ok = false;
+  if(/^[0-9a-f]{20,64}$/i.test(k)){ cfg = { ...cfg, key: k }; ok = true; }
+  if(/^https:\/\/[\w.-]+\.workers\.dev\/?$/.test(n)){ cfg = { ...cfg, naver: n }; ok = true; }
+  if(ok){ LS.set('cfg', cfg); setTimeout(() => toast('설정이 연결됐어요. 바로 맛집을 찾아보세요!'), 400); }
 }
 $('#shareKey').addEventListener('click', async () => {
-  const k = $('#kKey').value.trim() || cfg.key;
-  if(!k){ toast('먼저 카카오 REST API 키를 넣어주세요'); return; }
-  const link = location.origin + location.pathname + '#k=' + encodeURIComponent(k);
+  const k = $('#kKey').value.trim() || cfg.key, nv = $('#nUrl').value.trim() || cfg.naver || '';
+  if(!k && !nv){ toast('먼저 카카오 키나 네이버 서버 주소를 넣어주세요'); return; }
+  const hp = new URLSearchParams(); if(k) hp.set('k', k); if(nv && nv !== NAVER_API_DEFAULT) hp.set('n', nv);
+  const link = location.origin + location.pathname + '#' + hp.toString();
   try{ await navigator.clipboard.writeText(link); toast('링크를 복사했어요. 카톡에 붙여넣어 보내주세요'); $('#shareTxt').hidden = true; }
   catch(e){ const t = $('#shareTxt'); t.hidden = false; t.value = link; t.select(); toast('아래 링크를 길게 눌러 복사해 주세요'); }
 });
