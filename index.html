@@ -370,13 +370,14 @@ async function kakao(path, params){
 /* 반경을 구역으로 나누기: 가운데 1곳 + 바깥 고리들. 구역마다 따로 검색해 먼 동네도 빠짐없이 */
 function zones(){
   const R = st.radius, cos = Math.cos(st.pos.lat * Math.PI / 180), Z = [];
-  const plan = R <= 3000 ? [[0, R]] :
+  const plan = R <= 3000 ? [[0, R * .5], [R * .68, R * .34, 4]] :
                R <= 5000 ? [[0, R * .45], [R * .65, R * .4, 6]] :
                            [[0, R * .3], [R * .5, R * .27, 6], [R * .82, R * .22, 10]];
   plan.forEach(([d, r, n = 1], ri) => { for(let a = 0; a < n; a++){ const g = 2 * Math.PI * a / n + ri * .3;
     Z.push({ lat: st.pos.lat + d * Math.cos(g) / 111320, lng: st.pos.lng + d * Math.sin(g) / (111320 * cos), r: Math.round(Math.min(r, 20000)) }); } });
   return Z;
 }
+const MAX_LIST = 50;   // 목록은 반경과 상관없이 최대 50곳
 /* 거리대(가까운 / 중간 / 먼)를 번갈아 섞기: 각 거리대 안에서는 원래 순서(추천·리뷰 순) 유지 */
 function mixBands(list){
   if(st.radius <= 3000) return list;
@@ -388,7 +389,7 @@ async function pool(items, n, fn){ const out = new Array(items.length); let i = 
   await Promise.all(Array.from({ length: n }, async () => { while(i < items.length){ const k = i++; out[k] = await fn(items[k], k); } })); return out; }
 async function fromKakao(){
   const c = CATS.find(x => x.k === st.cat);
-  const Z = zones(), pages = Z.length > 1 ? 2 : 3;
+  const Z = zones(), pages = Z.length > 8 ? 1 : Z.length > 1 ? 2 : 3;   // 50곳이면 충분: 구역이 많을수록 페이지는 적게 (속도)
   const lists = await pool(Z, 6, async z => {
     const base = { query: c.q, x: z.lng, y: z.lat, radius: z.r, size: 15, sort: 'accuracy' };
     if(st.cat !== 'cafe' && st.cat !== 'mkt') base.category_group_code = 'FD6';
@@ -409,7 +410,7 @@ async function fromKakao(){
       addr: d.road_address_name || d.address_name, phone: d.phone, lat, lng, dist,
       url: d.place_url, rank: out.length + 1, region: (d.address_name || '').split(' ').slice(1, 3).join(' ') }); });
   st.zoneCount = Z.length;
-  return mixBands(out).slice(0, 150).map((p, i) => ({ ...p, rank: i + 1 }));
+  return mixBands(out).slice(0, MAX_LIST).map((p, i) => ({ ...p, rank: i + 1 }));
 }
 async function kakaoImage(p){
   if(imgCache[p.id] !== undefined) return imgCache[p.id];
@@ -477,7 +478,7 @@ async function fromNaver(){
   let out = [...map.values()].filter(p => p.dist <= st.radius);
   if(st.cat === 'mkt') out = out.filter(p => /시장/.test(p.cat + p.name));
   out.sort((a, b) => b.score - a.score || b.hits - a.hits || a.dist - b.dist);
-  out = mixBands(out);
+  out = mixBands(out).slice(0, MAX_LIST);
   st.naverInfo = { towns: towns.length, queries: qs.length };
   return out.map((p, i) => ({ ...p, rank: i + 1 }));
 }
@@ -510,7 +511,7 @@ async function fromOSM(){
   // 추천순: 정보가 풍부한 곳 + 가까운 곳 가중
   // 정보가 풍부한 곳 우선, 거리대(가까운/중간/먼)를 번갈아 섞어 반경 전체에서 고르게
   out.sort((a, b) => b.score - a.score || a.dist - b.dist);
-  return mixBands(out).slice(0, 120).map((p, i) => ({ ...p, rank: i + 1 }));
+  return mixBands(out).slice(0, MAX_LIST).map((p, i) => ({ ...p, rank: i + 1 }));
 }
 
 /* ---------- 검색 ---------- */
