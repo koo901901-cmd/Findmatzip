@@ -37,7 +37,9 @@ h1{font-size:28px;line-height:1.1;margin:0;flex:1;letter-spacing:-.02em}
 .chips button{flex:none;height:36px;padding:0 14px;border-radius:99px;border:1.5px solid rgba(255,255,255,.55);background:transparent;color:#fff;font-size:14px;font-weight:600}
 .chips button[aria-pressed=true]{background:#fff;color:var(--red2);border-color:#fff}
 .go{margin-top:12px;width:100%;height:54px;border:0;border-radius:14px;background:#1d1512;color:#fff;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px}
-.go:disabled{opacity:.6}
+.go .ic-stop{display:none}
+.go.stop{background:#fff;color:var(--red2)}
+.go.stop .ic-search{display:none}.go.stop .ic-stop{display:block}
 
 main{max-width:760px;margin:auto;padding:16px}
 .bar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
@@ -120,7 +122,7 @@ label.f{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
       <button data-r="3000">3km</button><button data-r="5000">5km</button><button data-r="10000">10km</button>
     </div>
     <div class="chips" id="cats"></div>
-    <button class="go" id="goBtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>내 주변 맛집 찾기</span></button>
+    <button class="go" id="goBtn"><svg class="ic-search" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><svg class="ic-stop" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg><span>내 주변 맛집 찾기</span></button>
   </div>
 </header>
 
@@ -212,8 +214,9 @@ $('#cats').innerHTML = CATS.map(c => `<button data-k="${c.k}">${c.t}</button>`).
 const paintCats = () => document.querySelectorAll('#cats button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === st.cat));
 paintRadius(); paintCats();
 
-$('#radius').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; st.radius = +b.dataset.r; LS.set('radius', st.radius); paintRadius(); if(st.pos) search(); });
-$('#cats').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; st.cat = b.dataset.k; paintCats(); if(st.pos) search(false); });
+$('#radius').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; st.radius = +b.dataset.r; LS.set('radius', st.radius); paintRadius(); if(st.pos) restart(); });
+$('#cats').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; st.cat = b.dataset.k; paintCats(); if(st.pos) restart(); });
+async function restart(){ if(busy){ ctl?.abort(); while(busy) await new Promise(r => setTimeout(r, 50)); } search(false); }
 $('#goBtn').addEventListener('click', () => search(true));
 $('#sort').addEventListener('change', e => { st.sort = e.target.value; renderList(); });
 
@@ -252,7 +255,7 @@ async function townName(pos){
       const d = j.documents.find(x => x.region_type === 'H') || j.documents[0];
       if(d) return { gu: d.region_2depth_name, dong: d.region_3depth_name || d.region_2depth_name };
     }
-    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=ko&lat=${pos.lat}&lon=${pos.lng}`);
+    const r = await fetchT(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=ko&lat=${pos.lat}&lon=${pos.lng}`);
     const a = (await r.json()).address || {};
     const dong = a.quarter || a.suburb || a.neighbourhood || a.village || a.town || a.borough || a.city_district;
     const gu = a.borough || a.city_district || a.county || a.city;
@@ -265,7 +268,7 @@ async function geocode(q){
     const j = await kakao('/v2/local/search/keyword.json', { query: q, size: 1 });
     const d = j.documents[0]; if(d) return { lat: +d.y, lng: +d.x, acc: 0, label: d.place_name };
   }
-  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=kr&accept-language=ko&q=${encodeURIComponent(q)}`);
+  const r = await fetchT(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=kr&accept-language=ko&q=${encodeURIComponent(q)}`);
   const d = (await r.json())[0];
   if(!d) throw new Error(`"${q}" 위치를 찾지 못했어요. 동 이름이나 역 이름으로 다시 입력해 주세요.`);
   return { lat: +d.lat, lng: +d.lon, acc: 0, label: q };
@@ -274,13 +277,29 @@ const hav = (a, b) => { const R = 6371000, r = x => x*Math.PI/180; const dLat = 
   const h = Math.sin(dLat/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLng/2)**2; return 2*R*Math.asin(Math.sqrt(h)); };
 const fmtDist = m => m < 1000 ? `${Math.round(m)}m` : `${(m/1000).toFixed(1)}km`;
 
+/* ---------- 요청 (멈춤·시간 제한) ---------- */
+let ctl = null;
+function aborted(){ const e = new Error('검색을 멈췄어요.'); e.stop = true; return e; }
+async function fetchT(url, opt = {}, ms = 15000){
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  const stop = () => c.abort(); ctl?.signal.addEventListener('abort', stop);
+  try{ return await fetch(url, { ...opt, signal: c.signal }); }
+  catch(e){ if(ctl?.signal.aborted) throw aborted(); throw e.name === 'AbortError' ? new Error('응답이 너무 늦어요') : e; }
+  finally{ clearTimeout(t); ctl?.signal.removeEventListener('abort', stop); }
+}
+const stopRace = (pr) => new Promise((res, rej) => { pr.then(res, rej); ctl?.signal.addEventListener('abort', () => rej(aborted())); });
+
 /* ---------- 데이터: 카카오 ---------- */
 async function kakao(path, params){
   const u = new URL('https://dapi.kakao.com' + path);
   Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
-  const r = await fetch(u, { headers: { Authorization: 'KakaoAK ' + cfg.key } });
-  if(r.status === 401 || r.status === 403) throw new Error('카카오 API 키를 확인해 주세요 (설정 → 카카오 REST API 키).');
-  if(!r.ok) throw new Error('카카오 검색 오류 (' + r.status + ')');
+  const r = await fetchT(u, { headers: { Authorization: 'KakaoAK ' + cfg.key } });
+  if(!r.ok){
+    let m = ''; try{ m = (await r.json()).message || ''; }catch(e){}
+    if(/OPEN_MAP_AND_LOCAL/i.test(m)) throw new Error('카카오 앱에서 [카카오맵] 사용 설정이 꺼져 있어요. 카카오 개발자 콘솔 → 내 애플리케이션 → 제품 설정 → 카카오맵 → 사용 설정 ON');
+    if(r.status === 401) throw new Error('카카오 키가 올바르지 않아요. JavaScript 키가 아니라 [REST API 키]를 넣어주세요.');
+    throw new Error(`카카오 검색 오류 (${r.status}${m ? ': ' + m : ''})`);
+  }
   return r.json();
 }
 async function fromKakao(){
@@ -311,16 +330,24 @@ async function kakaoImage(p){
 }
 
 /* ---------- 데이터: OpenStreetMap (키 없을 때) ---------- */
+const CUISINE = {korean:'한식',chinese:'중식',japanese:'일식',sushi:'초밥',ramen:'라멘',italian:'이탈리안',pizza:'피자',burger:'버거',chicken:'치킨',fried_chicken:'치킨',coffee_shop:'커피',bakery:'베이커리',noodle:'국수',vietnamese:'베트남',thai:'태국',indian:'인도',american:'양식',western:'양식',barbecue:'고기구이',bbq:'고기구이',seafood:'해산물',steak_house:'스테이크',dessert:'디저트',ice_cream:'아이스크림',sandwich:'샌드위치',dumpling:'만두',regional:'향토음식',asian:'아시안',fish:'생선',soup:'국·탕',kebab:'케밥',mexican:'멕시칸',french:'프렌치',cake:'케이크',donut:'도넛',tea:'차'};
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 async function fromOSM(){
   const { lat, lng } = st.pos, r = st.radius;
   const amen = st.cat === 'cafe' ? 'cafe|ice_cream' : st.cat === 'mkt' ? 'marketplace' : 'restaurant|fast_food|food_court';
-  const q = `[out:json][timeout:25];(node["amenity"~"^(${amen})$"]["name"](around:${r},${lat},${lng});way["amenity"~"^(${amen})$"]["name"](around:${r},${lat},${lng}););out center 400;`;
-  const r1 = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type':'application/x-www-form-urlencoded'} });
-  if(!r1.ok) throw new Error('지도 데이터 서버가 바빠요. 잠시 후 다시 시도해 주세요.');
-  const j = await r1.json();
+  const q = `[out:json][timeout:20];nwr["amenity"~"^(${amen})$"]["name"](around:${r},${lat},${lng});out center 400;`;
+  let j = null, last = '';
+  for(const host of OVERPASS){
+    try{
+      const r1 = await fetchT(host, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type':'application/x-www-form-urlencoded'} }, 20000);
+      if(!r1.ok){ last = `${r1.status}`; continue; }
+      j = await r1.json(); break;
+    }catch(e){ if(e.stop) throw e; last = e.message; }
+  }
+  if(!j) throw new Error(`지도 데이터 서버들이 모두 응답하지 않아요 (${last}). 잠시 후 다시 시도하거나, 설정에서 카카오 키를 넣으면 더 빠르고 많이 나와요.`);
   const c = CATS.find(x => x.k === st.cat);
   let out = j.elements.map(e => { const t = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon;
-    const cat = [t.cuisine, t.amenity === 'fast_food' ? '패스트푸드' : t.amenity === 'cafe' ? '카페' : t.amenity === 'marketplace' ? '전통시장' : ''].filter(Boolean).join(' · ').replace(/_/g, ' ').replace(/;/g, ', ') || '음식점';
+    const cat = [(t.cuisine || '').split(';').map(x => CUISINE[x.trim()] || x.trim()).filter(Boolean).join(', '), t.amenity === 'fast_food' ? '패스트푸드' : t.amenity === 'cafe' ? '카페' : t.amenity === 'marketplace' ? '전통시장' : ''].filter(Boolean).join(' · ').replace(/_/g, ' ').replace(/;/g, ', ') || '음식점';
     const filled = ['cuisine','opening_hours','phone','website','addr:street','image'].filter(k => t[k]).length;
     return { id: 'o' + e.id, name: t['name:ko'] || t.name, cat, addr: [t['addr:city'], t['addr:district'], t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '),
       phone: t.phone || t['contact:phone'], lat: la, lng: lo, dist: hav(st.pos, {lat: la, lng: lo}), url: `https://map.naver.com/p/search/${encodeURIComponent(t.name)}`, score: filled }; })
@@ -333,25 +360,31 @@ async function fromOSM(){
 
 /* ---------- 검색 ---------- */
 let busy = false;
+const goIdle = () => { const go = $('#goBtn'); go.classList.remove('stop'); go.querySelector('span').textContent = st.pos ? '다시 찾기 (현재 위치)' : '내 주변 맛집 찾기'; };
 async function search(relocate){
-  if(busy) return; busy = true;
-  const go = $('#goBtn'); go.disabled = true; go.querySelector('span').textContent = '찾는 중…';
+  if(busy){ ctl?.abort(); return; }   // 검색 중에 돋보기 버튼 = 멈춤
+  busy = true; ctl = new AbortController(); st.warn = '';
+  const go = $('#goBtn'); go.classList.add('stop'); go.querySelector('span').textContent = '검색 멈추기';
   $('#list').innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
   showView('find');
   try{
-    if(relocate || !st.pos){ $('#locTxt').textContent = 'GPS로 위치 확인 중…'; st.pos = await locate(); st.town = null; st.manual = false;
+    if(relocate || !st.pos){ $('#locTxt').textContent = 'GPS로 위치 확인 중…'; st.pos = await stopRace(locate()); st.town = null; st.manual = false;
       townName(st.pos).then(t => { st.town = t; paintLoc(); }); }
     paintLoc();
     st.src = cfg.key ? 'kakao' : 'osm';
-    st.items = cfg.key ? await fromKakao() : await fromOSM();
+    if(cfg.key){
+      try{ st.items = await fromKakao(); }
+      catch(e){ if(e.stop) throw e; st.warn = '카카오 검색 실패: ' + e.message + ' → OpenStreetMap 결과로 대신 보여드려요.'; st.src = 'osm'; st.items = await fromOSM(); }
+    }else st.items = await fromOSM();
     renderList();
   }catch(e){
     $('#bar').hidden = true; $('#srcNote').hidden = true;
-    $('#list').innerHTML = `<div class="empty"><b>${e.loc ? '위치를 잡지 못했어요' : '앗, 문제가 생겼어요'}</b>${esc(e.message || '네트워크 오류')}
+    if(e.stop && st.items.length){ renderList(); toast('검색을 멈췄어요'); return; }
+    $('#list').innerHTML = `<div class="empty"><b>${e.stop ? '검색을 멈췄어요' : e.loc ? '위치를 잡지 못했어요' : '앗, 문제가 생겼어요'}</b>${e.stop ? '위의 버튼을 누르면 다시 찾아요.' : esc(e.message || '네트워크 오류')}
       ${e.loc ? `<form class="manual" id="manual"><input id="mq" placeholder="동네·역 이름 (예: 역삼동)" autocomplete="off"><button class="btn pri">이 위치로 찾기</button></form>
       <button class="btn" id="retry" style="margin-top:8px">GPS 다시 시도</button>` : ''}</div>`;
     if(e.loc){ st.pos = null; $('#locTxt').textContent = '위치를 확인하지 못했어요'; }
-  }finally{ busy = false; go.disabled = false; go.querySelector('span').textContent = '다시 찾기 (현재 위치)'; }
+  }finally{ busy = false; ctl = null; goIdle(); }
 }
 
 function paintLoc(){
@@ -398,7 +431,8 @@ function renderList(){
   const what = st.cat === 'mkt' ? '전통시장' : '맛집';
   n.textContent = st.src === 'kakao' ? `카카오 장소 검색 "${what}" 정확도순 결과 (최대 45곳) · 사진은 카카오 이미지 검색 대표 이미지` :
     'OpenStreetMap 데이터 (키 없이 동작) · 설정에서 카카오 키를 넣으면 더 많은 국내 맛집과 실제 사진을 볼 수 있어요';
-  if(!L.length){ $('#list').innerHTML = '<div class="empty"><b>주변에서 찾지 못했어요</b>반경을 넓히거나 다른 종류를 골라보세요.</div>'; return; }
+  if(st.warn) n.textContent = st.warn;
+  if(!L.length){ $('#list').innerHTML = `<div class="empty"><b>주변에서 찾지 못했어요</b>반경을 넓히거나 다른 종류를 골라보세요.${st.src === 'osm' ? '<br>지금은 OpenStreetMap 데이터라 국내 식당이 적어요. 설정에 카카오 REST API 키를 넣으면 훨씬 많이 나와요.' : ''}</div>`; return; }
   $('#list').innerHTML = L.map(card).join('');
   loadImages();
 }
