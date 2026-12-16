@@ -1,0 +1,16 @@
+{
+  "name": "Find맛집",
+  "short_name": "Find맛집",
+  "description": "내 주변 맛집과 재래시장을 찾고 네이버지도로 길안내, 별점 기록",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e8432e",
+  "theme_color": "#e8432e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
