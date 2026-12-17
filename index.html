@@ -742,7 +742,7 @@ $('#bLoad').addEventListener('click', () => {
 
 /* ---------- 네이버 서버 연결 테스트 ---------- */
 $('#nTest').addEventListener('click', async () => {
-  const m = $('#nTestMsg'), url = ($('#nUrl').value.trim() || NAVER_API_DEFAULT).replace(/\/+$/, '');
+  const m = $('#nTestMsg'), url = ($('#nUrl').value.trim() || NAVER_API_DEFAULT || 'https://findmatjip-naver.koo901901.workers.dev').replace(/\/+$/, '');
   if(!/^https:\/\/.+/.test(url)){ m.textContent = 'https://로 시작하는 Worker 주소를 넣어주세요.'; return; }
   m.textContent = '확인 중…';
   try{
