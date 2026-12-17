@@ -79,6 +79,7 @@ main{max-width:760px;width:100%;margin:0 auto;padding:16px;flex:1;display:flex;f
 .mine{font-size:14px;display:flex;align-items:center;gap:6px}
 .stars{color:var(--gold);letter-spacing:1px}
 .stars .off{color:var(--line)}
+.pop{font-size:13px;font-weight:700;color:var(--ink)}
 .addr{font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .acts{display:flex;gap:6px;margin-top:auto;padding-top:6px;flex-wrap:wrap}
 .btn{height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:5px;text-decoration:none;color:var(--ink)}
@@ -411,7 +412,27 @@ async function fromKakao(){
       addr: d.road_address_name || d.address_name, phone: d.phone, lat, lng, dist,
       url: d.place_url, rank: out.length + 1, region: (d.address_name || '').split(' ').slice(1, 3).join(' ') }); });
   st.zoneCount = Z.length;
-  return mixBands(out).slice(0, MAX_LIST).map((p, i) => ({ ...p, rank: i + 1 }));
+  // 인기도: 후보마다 블로그 언급 수를 세서 많은 순으로
+  const cand = mixBands(out).slice(0, 90);
+  let done = 0; const go = $('#goBtn span');
+  await pool(cand, 6, async p => { p.pop = await blogCount(p); done++; go.textContent = `인기도 확인 중 ${done}/${cand.length} · 멈추기`; });
+  cand.sort((a, b) => (b.pop ?? -1) - (a.pop ?? -1) || a.rank - b.rank);
+  return cand.slice(0, MAX_LIST).map((p, i) => ({ ...p, rank: i + 1 }));
+}
+/* 블로그 언급 수 (카카오 다음 블로그 검색 total_count), 7일 저장 */
+const popCache = LS.get('popCache', {});
+async function blogCount(p){
+  const c = popCache[p.id];
+  if(c && Date.now() - c[1] < 7 * 864e5) return c[0];
+  const dong = (p.region || '').split(' ').pop() || '';
+  try{
+    const j = await kakao('/v2/search/blog', { query: `${dong} ${p.name}`.trim(), size: 1 });
+    const n = j.meta?.total_count ?? 0;
+    popCache[p.id] = [n, Date.now()];
+    const ks = Object.keys(popCache); if(ks.length > 1500) ks.slice(0, 300).forEach(k => delete popCache[k]);
+    LS.set('popCache', popCache);
+    return n;
+  }catch(e){ if(e.stop) throw e; return null; }
 }
 async function kakaoImage(p){
   if(imgCache[p.id] !== undefined) return imgCache[p.id];
@@ -598,9 +619,9 @@ function renderList(){
   $('#count').textContent = `${L.length}곳 · 반경 ${st.radius/1000}km` + (far ? ` (3km 밖 ${far}곳)` : '');
   const n = $('#srcNote'); n.hidden = false;
   const what = st.cat === 'mkt' ? '전통시장' : '맛집';
-  $('#sort').options[0].textContent = st.src === 'naver' ? '리뷰 많은 순' : '추천순';
+  $('#sort').options[0].textContent = st.src === 'naver' ? '리뷰 많은 순' : st.src === 'kakao' ? '인기순' : '추천순';
   n.textContent = st.src === 'naver' ? `네이버 지역검색 블로그·카페 리뷰 많은 순 · 주변 ${st.naverInfo?.towns || 1}개 동을 검색해 반경 안만 모았어요${cfg.key ? ' · 사진은 카카오 이미지 검색' : ''}` :
-    st.src === 'kakao' ? `카카오 장소 검색 "${what}" · 반경을 ${st.zoneCount || 1}개 구역으로 나눠 구역별 상위를 번갈아 추천 · 사진은 카카오 이미지 검색 대표 이미지` :
+    st.src === 'kakao' ? `인기순 = 블로그 언급 글 수 (카카오 블로그 검색) · 체인점은 다른 지점 글이 섞일 수 있어요` :
     'OpenStreetMap 데이터 (키 없이 동작) · 설정에서 카카오 키를 넣으면 더 많은 국내 맛집과 실제 사진을 볼 수 있어요';
   if(st.warn) n.textContent = st.warn;
   if(!L.length){ $('#list').innerHTML = `<div class="empty"><b>주변에서 찾지 못했어요</b>반경을 넓히거나 다른 종류를 골라보세요.${st.src === 'osm' ? '<br>지금은 OpenStreetMap 데이터라 국내 식당이 적어요. 설정에 카카오 REST API 키를 넣으면 훨씬 많이 나와요.' : ''}</div>`; return; }
@@ -610,10 +631,11 @@ function renderList(){
 function card(p){
   const r = ratings[p.id];
   return `<article class="card" data-id="${esc(p.id)}">
-    <div class="ph" data-ph="${esc(p.id)}">${art(p)}<span class="rank">${st.sort === 'rec' ? (st.src === 'naver' ? '리뷰 ' + p.rank + '위' : '추천 ' + p.rank) : fmtDist(p.dist)}</span></div>
+    <div class="ph" data-ph="${esc(p.id)}">${art(p)}<span class="rank">${st.sort === 'rec' ? (st.src === 'naver' ? '리뷰 ' + p.rank + '위' : st.src === 'kakao' ? '인기 ' + p.rank + '위' : '추천 ' + p.rank) : fmtDist(p.dist)}</span></div>
     <div class="body">
       <h3 class="name">${esc(p.name)}</h3>
       <div class="meta"><span class="dist">${fmtDist(p.dist)}</span><span>${esc(p.cat)}</span></div>
+      ${p.pop != null ? `<div class="pop">블로그 ${Number(p.pop).toLocaleString('ko-KR')}건</div>` : ''}
       ${r ? `<div class="mine">${starStr(r.star)}<span class="small">${esc(r.date)} 방문</span></div>` : ''}
       ${p.addr ? `<div class="addr">${esc(p.addr)}</div>` : ''}
       <div class="acts">
