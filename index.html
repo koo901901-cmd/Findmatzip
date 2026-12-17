@@ -47,6 +47,7 @@ h1{font-size:28px;line-height:1.1;margin:0;flex:1;letter-spacing:-.02em}
 .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:rgba(0,0,0,.18);padding:4px;border-radius:14px}
 .seg button{height:44px;border:0;border-radius:11px;background:transparent;color:#fff;font-weight:700;font-size:17px}
 .seg button[aria-pressed=true]{background:#fff;color:var(--red2)}
+#radius{grid-template-columns:repeat(4,minmax(0,1fr))}
 .seg2{grid-template-columns:repeat(2,minmax(0,1fr))}.seg2 button{font-size:15px}
 .townf{margin-top:8px}
 .townf input{width:100%;height:48px;border:0;border-radius:12px;padding:0 14px;font-size:16px;background:#fff;color:#1d1512}
@@ -149,7 +150,7 @@ label.f{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
     </form>
     <p class="lbl" style="margin-top:12px">검색 반경</p>
     <div class="seg" id="radius">
-      <button data-r="3000">3km</button><button data-r="5000">5km</button><button data-r="10000">10km</button>
+      <button data-r="1000">1km</button><button data-r="3000">3km</button><button data-r="5000">5km</button><button data-r="10000">10km</button>
     </div>
     <div class="chips" id="cats"></div>
     <button class="go" id="goBtn"><svg class="ic-search" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><svg class="ic-stop" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg><span>내 주변 맛집 찾기</span></button>
