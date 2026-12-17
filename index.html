@@ -199,7 +199,7 @@ label.f{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
   <input id="kKey" autocomplete="off" spellcheck="false" placeholder="developers.kakao.com → 내 애플리케이션 → 앱 키">
   <p class="small" style="margin-top:6px">키는 이 휴대폰 브라우저에만 저장됩니다.</p>
   <label class="f" for="nUrl">네이버 리뷰 서버 주소</label>
-  <input id="nUrl" autocomplete="off" spellcheck="false" inputmode="url" placeholder="기본: findmatjip-naver 서버 (비워두면 자동)">
+  <input id="nUrl" autocomplete="off" spellcheck="false" inputmode="url" placeholder="https://….workers.dev (지금은 비워두세요)">
   <button type="button" class="btn" id="nTest" style="width:100%;height:44px;justify-content:center;margin-top:6px">연결 테스트</button>
   <p class="small" id="nTestMsg" style="margin-top:6px">넣으면 네이버 블로그·카페 리뷰 많은 순으로 보여줘요.</p>
   <label class="f" for="mode">길안내 이동수단</label>
@@ -425,7 +425,7 @@ async function kakaoImage(p){
 }
 
 /* ---------- 데이터: 네이버 (블로그·카페 리뷰 많은 순) ---------- */
-const NAVER_API_DEFAULT = 'https://findmatjip-naver.koo901901.workers.dev';   // Cloudflare Worker 주소를 여기에 넣으면 모든 폰에서 설정 없이 동작
+const NAVER_API_DEFAULT = '';   // 네이버 검색 API 신규 발급 종료(2026-07-31)로 보류. API HUB 키를 받으면 'https://findmatjip-naver.koo901901.workers.dev'   // Cloudflare Worker 주소를 여기에 넣으면 모든 폰에서 설정 없이 동작
 const naverApi = () => (cfg.naver || NAVER_API_DEFAULT).trim().replace(/\/+$/, '');
 const strip = t => String(t || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 const shortDong = d => d.replace(/제?\d+(?:\.\d+)?가?동$/, '동');   // 역삼1동 → 역삼동
